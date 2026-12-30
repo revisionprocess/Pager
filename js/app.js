@@ -1,7 +1,7 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
 import { hit, place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
-import { CTA_TEXT, TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { CTA_TEXT, CHART_SAMPLE, FIELD_KINDS, formTarget, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
 import { blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
 import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
 import { pick, importFile } from './images.js';
@@ -71,7 +71,7 @@ const setHTML = (el, html) => { if (el._html !== html) { el.innerHTML = html; el
 
 function draw(blocks = site.blocks) {
   if (!$('#canvas .site')) {
-    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="endbar" role="slider" tabindex="0" aria-label="Page length in rows"></div><div class="ctaw" role="button" tabindex="0" aria-label="Call to action"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div><div class="tip">Hold a block to move it. Drag the dashed line to set where your page ends.</div>';
+    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="endbar" role="slider" tabindex="0" aria-label="Page length in rows"></div><div class="ctaw" role="button" tabindex="0" aria-label="Call to action"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div><div class="tip">Hold a block until it lifts to move it. Drag the dashed line to set where your page ends.</div>';
     page = $('#canvas .page'); grid = $('#canvas .grid');
     grid.addEventListener('pointerdown', down);
     grid.addEventListener('click', () => { const d = tapped; tapped = null; if (d) tap(d); });
@@ -81,10 +81,10 @@ function draw(blocks = site.blocks) {
       if (c) contactSheet(c.dataset.cell); else logoSheet();
     });
     endbar($('.endbar', page));
-    $('.ctaw', page).addEventListener('click', ctaSheet);
-    $('.ctaw', page).addEventListener('keydown', (e) => e.key === 'Enter' && ctaSheet());
-    $('.foot', page).addEventListener('click', footerSheet);
-    $('.foot', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet());
+    $('.ctaw', page).addEventListener('click', () => footerSheet());
+    $('.ctaw', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet());
+    $('.foot', page).addEventListener('click', () => footerSheet(true));
+    $('.foot', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet(true));
   }
   const root = $('#canvas .site'), css = siteStyle(site);
   if (root._css !== css) { root.setAttribute('style', css); root._css = css; }
@@ -139,8 +139,8 @@ function chrome() {
   ] : [
     btn('plus', 'Add', () => addSheet(), 'main'),
     btn('palette', 'Style', styleSheet),
-    btn('phone', 'Contact', () => contactSheet()),
-    btn('rectangle-horizontal', 'Footer', footerSheet),
+    btn('link', 'Links', () => contactSheet()),
+    btn('rectangle-horizontal', 'Footer', () => footerSheet()),
     btn('play', 'Preview', preview),
   ]));
 }
@@ -170,8 +170,11 @@ function removeSel() {
 function autofit(id, key) {
   const b = block(id), el = grid.querySelector(`[data-id="${id}"] .fitme`);
   if (!el || !b) return;
+  const box = el.closest('.b');
+  box.style.transition = 'none'; // measure where it is going, not halfway through growing
   const t = getComputedStyle(el.parentElement), gap = grid.clientWidth / COLS * b.h - el.closest('.in').offsetHeight;
   const need = Math.max(1, Math.ceil((el.offsetHeight + parseFloat(t.paddingTop) + parseFloat(t.paddingBottom) + gap - 3) / cell()));
+  box.style.transition = '';
   const want = b.auto ? need : Math.max(b.h, need);
   if (want !== b.h) change(() => { site.blocks = setHeight(site.blocks, id, want); }, key);
 }
@@ -210,6 +213,7 @@ function endbar(bar) {
 }
 
 /* ---------- touch ---------- */
+const HOLD = 1500; // how long to press before a block lifts, so scrolling never drags one by accident
 let g = null; // the gesture in progress
 let tapped = null; // handled on click, so the same tap can't also hit a sheet it opens
 function down(e) {
@@ -218,15 +222,19 @@ function down(e) {
   const el = e.target.closest('.b');
   g = {
     id: el?.dataset.id, el, pid: e.pointerId, x: e.clientX, y: e.clientY, sy: scrollY, cx: e.clientX, cy: e.clientY,
-    mode: null, resize: !!e.target.closest('.rz'), quick: e.pointerType === 'mouse' || el?.classList.contains('sel'),
+    mode: null, resize: !!e.target.closest('.rz'),
   };
-  if (el && !g.resize) g.timer = setTimeout(() => lift(), 330);
+  if (el && !g.resize) {
+    g.timer = setTimeout(() => lift(), HOLD);
+    g.cue = setTimeout(() => el.classList.add('hold'), 250); // it sinks a little while you wait
+  }
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);
 }
+const unhold = (d) => { clearTimeout(d.timer); clearTimeout(d.cue); d.el?.classList.remove('hold'); };
 function lift() {
-  clearTimeout(g.timer);
+  unhold(g);
   if (sheetOpen()) closeSheet();
   if (sel !== g.id) select(g.id);
   g.mode = g.resize ? 'resize' : 'move';
@@ -245,10 +253,10 @@ function move(e) {
   if (!g || e.pointerId !== g.pid) return;
   g.cx = e.clientX; g.cy = e.clientY;
   if (!g.mode) {
-    if (Math.hypot(g.cx - g.x, g.cy - g.y) < 7) return;
+    if (Math.hypot(g.cx - g.x, g.cy - g.y) < (g.resize ? 4 : 10)) return;
     g.moved = true;
-    if (g.el && (g.resize || g.quick)) lift();
-    else return clearTimeout(g.timer);
+    if (g.resize) lift();
+    else return unhold(g);
   }
   track();
 }
@@ -277,7 +285,7 @@ function edgeScroll() {
 function up(e) {
   if (!g || e.pointerId !== g.pid) return;
   const d = g;
-  clearTimeout(d.timer);
+  unhold(d);
   g = null;
   removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
   if (d.mode) {
@@ -347,7 +355,7 @@ function addSheet(at) {
   const add = (type, extra = {}) => {
     const { min } = TYPES[type];
     let at4 = null, used = slot ? [slot] : [];
-    if (slot && (type === 'accordion' || type === 'prices')) { // these read best full width, so take in empty neighbours
+    if (slot && ['accordion', 'prices', 'form', 'calendar', 'chart'].includes(type)) { // these read best full width, so take in empty neighbours
       const wide = { id: '', x: 0, y: slot.y, w: COLS, h: slot.h }, met = site.blocks.filter((k) => hit(k, wide));
       if (met.every((k) => k.type === 'slot')) { at4 = { x: 0, w: COLS }; used = met; }
     }
@@ -368,7 +376,7 @@ function addSheet(at) {
       tile('Title', 'heading-1', () => add('text', { style: 'h1' })),
       tile('Heading', 'heading-2', () => add('text', { style: 'h2' })),
       tile('Text', 'type', () => add('text')),
-      ...['image', 'gallery', 'slides', 'button', 'list', 'accordion', 'prices', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
+      ...['image', 'gallery', 'slides', 'button', 'list', 'accordion', 'prices', 'form', 'calendar', 'chart', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
   });
 }
 
@@ -387,8 +395,8 @@ function iconPicker(label, value, on, optional, names = PICKABLE) {
 }
 
 /** One input in a row of a list, writing straight into its item. */
-const entry = (it, k, label, changed, area) => h(area ? 'textarea' : 'input', {
-  type: area ? null : 'text', value: it[k] || '', placeholder: label, 'aria-label': label, autocomplete: 'off', className: area ? 'short' : '',
+const entry = (it, k, label, changed, area, type = 'text') => h(area ? 'textarea' : 'input', {
+  type: area ? null : type, value: it[k] || '', placeholder: label, 'aria-label': label, autocomplete: 'off', className: area === 'long' ? 'long' : area ? 'short' : '', rows: area === 'long' ? 6 : null,
   oninput: (e) => { it[k] = e.target.value; changed(); },
 });
 
@@ -445,9 +453,41 @@ function editSheet(focus) {
     accordion: () => [
       rowsEditor('Titles and text', structuredClone(b.items), {
         add: 'Add title', make: () => ({ title: '', text: '' }), on: (items) => set('items', true)(structuredClone(items)),
-        draw: (it, changed) => [entry(it, 'title', 'Title', changed), entry(it, 'text', 'Text shown when opened', changed, true)],
+        draw: (it, changed) => [entry(it, 'title', 'Title', changed), entry(it, 'text', 'Text shown when opened', changed, 'long')],
       }),
-      h('div', { className: 'note' }, 'Visitors tap a title to open or close its text. Try it in Preview.')],
+      h('div', { className: 'note' }, 'Leave an empty line to start a new paragraph. Visitors tap a title to open or close its text; try it in Preview.')],
+    form: () => [
+      field('Send answers to', b.to, set('to'), { type: 'text', inputMode: 'email', autocapitalize: 'none', spellcheck: false, placeholder: site.header.menu.email || 'you@example.com',
+        hint: 'Your email address. The visitor’s email app opens with their answers filled in, and they press send. To get answers without that step, paste an https link from a form service such as Formspree.',
+        check: (v) => (v.trim() && !formTarget({ to: v }, site) ? 'Use an email address, or a link that starts with https' : '') }),
+      rowsEditor('Questions', structuredClone(b.fields), {
+        add: 'Add question', make: () => ({ label: '', kind: 'short', need: false, options: '' }), on: (v) => set('fields', true)(structuredClone(v)),
+        draw: (it, changed) => {
+          const options = entry(it, 'options', 'Choices, separated by commas', changed);
+          options.hidden = it.kind !== 'choice';
+          const kind = h('select', { 'aria-label': 'Kind of answer', onchange: (e) => { it.kind = e.target.value; options.hidden = it.kind !== 'choice'; changed(); } }, FIELD_KINDS.map(([k, name]) => h('option', { value: k, selected: k === it.kind }, name)));
+          return [entry(it, 'label', 'Question', changed), kind, options, toggle('Must be answered', it.need, (v) => { it.need = v; changed(); })];
+        },
+      }),
+      field('Button text', b.send, set('send'), { placeholder: 'Send' })],
+    calendar: () => [
+      rowsEditor('Events', structuredClone(b.events), {
+        add: 'Add event', make: () => { const d = new Date(); return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, time: '', title: '', url: '' }; },
+        on: (v) => set('events', true)(structuredClone(v)),
+        draw: (it, changed) => [entry(it, 'title', 'Event name', changed), h('div', { className: 'duo even' }, entry(it, 'date', 'Date', changed, false, 'date'), entry(it, 'time', 'Time, like 6:30 PM', changed)), entry(it, 'url', 'Link (optional)', changed)],
+      }),
+      h('div', { className: 'note' }, 'Days with events are marked. Only months with events are shown, and visitors swipe between them.'),
+      section('Booking button'),
+      linkField(b.url, set('url', true), 'Booking link'),
+      field('Booking button text', b.book, set('book'), { placeholder: 'Book a time', hint: 'Shows once it has a link, such as your Calendly or Square page.' })],
+    chart: () => [
+      seg('Style', [['bars', 'Bars'], ['columns', 'Columns'], ['line', 'Line'], ['donut', 'Donut']], b.look, set('look', true)),
+      field('Title', b.title, set('title', true), { placeholder: 'What the chart shows' }),
+      rowsEditor('Numbers', structuredClone(b.items), {
+        add: 'Add number', make: () => ({ label: '', value: '' }), on: (v) => set('items', true)(structuredClone(v)),
+        draw: (it, changed) => h('div', { className: 'duo' }, entry(it, 'label', 'Name', changed), entry(it, 'value', 'Number', changed)),
+      }),
+      h('div', { className: 'note' }, 'Type numbers the way they should look, like $1,200 or 45%. Donut suits parts of a whole; Line suits change over time.')],
     prices: () => [
       toggle('Tap an item to show its description', b.fold, set('fold', true)),
       rowsEditor('Sections and items', structuredClone(b.items), {
@@ -491,7 +531,7 @@ function logoSheet() {
       seg('Show', [['image', 'Photo'], ['text', 'Name'], ['none', 'Nothing']], hd.mode, mode),
       hd.mode === 'image' && h('button', { type: 'button', className: hd.src ? 'line' : 'big', onclick: choose }, ic('camera'), hd.src ? 'Replace photo' : 'Choose photo'),
       hd.mode === 'image' && seg('Shape', [['circle', 'Circle'], ['rounded', 'Rounded'], ['wide', 'Wide logo']], hd.shape, set('shape')),
-      hd.mode === 'image' && h('div', { className: 'note' }, 'A wide logo fills all 4 squares when the phone, email and links buttons are switched off in Contact.'),
+      hd.mode === 'image' && h('div', { className: 'note' }, 'A wide logo fills all 4 squares when the phone, email and links buttons are switched off in Links.'),
       hd.mode === 'text' && field('Name', hd.title, set('title', 'title'), { placeholder: site.name })),
   });
   scrollTo({ top: 0, behavior: 'smooth' });
@@ -553,40 +593,36 @@ function contactSheet(tab = contactTab) {
     ['button', 'Button', () => look('links')]];
   const showMenu = () => { menuShown = contactTab === 'links' || contactTab === 'button'; draw(); };
   sheet({
-    title: 'Contact', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); },
-    body: tabbed('Contact parts', tabs, contactTab, (k) => { contactTab = k; lastKey = null; showMenu(); }),
+    title: 'Links', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); },
+    body: tabbed('Links parts', tabs, contactTab, (k) => { contactTab = k; lastKey = null; showMenu(); }),
   });
   showMenu();
   scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function ctaSheet() {
+function footerSheet(atText = false) {
   select(null);
-  const c = site.cta, set = (k) => (v) => change(() => { site.cta = { ...site.cta, [k]: v }; }, `cta.${k}`);
-  sheet({
-    title: 'Call to action', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      field('Button text', c.text, set('text'), { placeholder: CTA_TEXT }),
-      linkField(c.url, set('url')),
-      h('div', { className: 'note' }, 'For Google reviews: in your Google Business Profile, choose to ask for reviews, copy the link it gives you, and paste it here. Any other link, email or phone number works too.'),
-      fillSwatches('Button color', c.bg, set('bg')),
-      inkSwatches('Text color', c.color, set('color')),
-      iconPicker('Icon', c.icon, set('icon'), true)),
-  });
-  requestAnimationFrame(() => scrollBy({ top: $('.ctaw', page).getBoundingClientRect().top - innerHeight * 0.2, behavior: 'smooth' }));
-}
-
-function footerSheet() {
-  select(null);
-  const f = site.footer, set = (k) => (v) => change(() => { site.footer = { ...site.footer, [k]: v }; }, `footer.${k}`);
+  const f = site.footer, c = site.cta;
+  const set = (part, k) => (v) => change(() => { site[part] = { ...site[part], [k]: v }; }, `${part}.${k}`);
+  const words = section('Footer text');
   sheet({
     title: 'Footer', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      field('Text', f.text, set('text'), { area: true, placeholder: 'The end', hint: 'Words only. Left empty, it says The end.' }),
-      seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('align')),
-      toggle('Line above', f.line, set('line')),
-      fillSwatches('Background', f.bg, set('bg')),
-      inkSwatches('Text color', f.color, set('color'))),
+      section('Call to action button'),
+      field('Button text', c.text, set('cta', 'text'), { placeholder: CTA_TEXT }),
+      linkField(c.url, set('cta', 'url')),
+      h('div', { className: 'note' }, 'For Google reviews: in your Google Business Profile, choose to ask for reviews, copy the link it gives you, and paste it here. Any other link, email or phone number works too.'),
+      fillSwatches('Button color', c.bg, set('cta', 'bg')),
+      inkSwatches('Button text color', c.color, set('cta', 'color')),
+      iconPicker('Button icon', c.icon, set('cta', 'icon'), true),
+      words,
+      field('Text', f.text, set('footer', 'text'), { area: true, placeholder: 'The end', hint: 'Words only. Left empty, it says The end.' }),
+      seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('footer', 'align')),
+      toggle('Line above', f.line, set('footer', 'line')),
+      fillSwatches('Footer background', f.bg, set('footer', 'bg')),
+      inkSwatches('Footer text color', f.color, set('footer', 'color'))),
   });
-  requestAnimationFrame(() => scrollBy({ top: $('.foot', page).getBoundingClientRect().top - innerHeight * 0.2, behavior: 'smooth' }));
+  if (atText) { const box = words.closest('.sh-body'); box.scrollTop += words.getBoundingClientRect().top - box.getBoundingClientRect().top - 6; }
+  requestAnimationFrame(() => scrollBy({ top: $('.ctaw', page).getBoundingClientRect().top - innerHeight * 0.12, behavior: 'smooth' }));
 }
 
 /** Keep text and buttons visible when what's behind them changes from light to dark. */
@@ -679,6 +715,12 @@ function unfinished() {
   const free = site.blocks.filter((b) => b.type === 'slot').length;
   if (free) out.push(`${free} plus ${free === 1 ? 'square is' : 'squares are'} still empty. Visitors won't see ${free === 1 ? 'it' : 'them'}.`);
   if (site.blocks.some(needsPhotos)) out.push("A photo spot is empty, so it won't show.");
+  for (const b of site.blocks) {
+    if (b.type === 'form' && !formTarget(b, site)) out.push("A form has nowhere to send answers, so it won't show.");
+    if (b.type === 'calendar' && !b.events.some((e) => dateOf(e.date)) && !cleanUrl(b.url)) out.push("A calendar has no events or booking link, so it won't show.");
+    if (b.type === 'chart' && !chartRows(b).length) out.push("A chart has no numbers, so it won't show.");
+    if (b.type === 'chart' && JSON.stringify(b.items) === JSON.stringify(CHART_SAMPLE)) out.push('A chart still has its sample numbers.');
+  }
   site.blocks.filter((b) => b.type === 'button' && !cleanUrl(b.url)).forEach((b) => out.push(`The button “${b.text || b.icon}” has no link.`));
   if (!cleanUrl(site.cta.url)) out.push(`The “${site.cta.text.trim() || CTA_TEXT}” button has no link, so it won't show.`);
   for (const [k, make] of [['phone', phoneUrl], ['email', emailUrl]]) if (m.looks[k].on && !make(m[k])) out.push(`The ${k} button is empty, so it won't show.`);
@@ -727,17 +769,19 @@ function preview() {
   select(null);
   show(site);
   scrollTo(0, 0);
-  $('#view').append(h('button', { type: 'button', className: 'pill', onclick: () => {
+  $('#view').append(h('div', { className: 'pbar' }, h('button', { type: 'button', className: 'pill', onclick: () => {
     $('#view').replaceChildren(); $('#view').hidden = true; $('#editor').hidden = false;
     document.body.style.background = '';
     scrollTo(0, y);
-  } }, ic('pencil'), 'Back to editing'));
+  } }, ic('pencil'), 'Back to editing'),
+  h('button', { type: 'button', className: 'pill go', onclick: publishSheet }, 'Publish')));
 }
 
 async function visit(code) {
   try {
     if (!window.DecompressionStream) throw new Error('old browser');
     const s = await unpack(code);
+    s.blocks = s.blocks.filter((b) => b.type !== 'form'); // links never carried forms, so one here is somebody else's making
     document.title = s.name;
     document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = backing(s.theme); });
     show(s);

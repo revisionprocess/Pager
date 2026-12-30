@@ -1,4 +1,6 @@
 // Makes a one-page PDF of a site: drawn to a picture, with working links on top.
+import { remove, setHeight } from './layout.js';
+import { formTarget } from './model.js';
 import { renderSite, backing, contactList } from './render.js';
 
 const W = 390;
@@ -31,7 +33,8 @@ async function icons(host) {
   await Promise.all([...host.querySelectorAll('svg')].map(async (svg) => {
     const c = svg.cloneNode(true), { width, height } = svg.getBoundingClientRect();
     c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    c.setAttribute('stroke', getComputedStyle(svg).color);
+    c.setAttribute('color', getComputedStyle(svg).color);
+    if (svg.matches('.ic')) c.setAttribute('stroke', getComputedStyle(svg).color);
     c.setAttribute('width', width * 3); c.setAttribute('height', height * 3);
     map.set(svg, await load(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(c))}`));
   }));
@@ -69,6 +72,16 @@ function paint(ctx, el, at, svgs) {
   ctx.globalAlpha *= Number(cs.opacity);
   const radius = cs.borderTopLeftRadius.endsWith('%') ? Infinity : parseFloat(cs.borderTopLeftRadius) || 0;
   const cls = el.classList;
+  if (el.closest('.ch') && new Set([cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomLeftRadius]).size > 1) { // bars are rounded at one end only
+    if (!/^(transparent|rgba\(.*, 0\))$/.test(cs.backgroundColor)) {
+      ctx.beginPath(); ctx.fillStyle = cs.backgroundColor;
+      const k = Math.min(r.width, r.height), c = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((q) => Math.min(k, parseFloat(cs[`border${q}Radius`])));
+      if (ctx.roundRect) ctx.roundRect(r.x, r.y, r.width, r.height, c); else ctx.rect(r.x, r.y, r.width, r.height);
+      ctx.fill();
+    }
+    for (const n of el.children) paint(ctx, n, at, svgs);
+    return ctx.restore();
+  }
   if (el.tagName === 'svg') {
     if (svgs.get(el)) ctx.drawImage(svgs.get(el), r.x, r.y, r.width, r.height);
     return ctx.restore();
@@ -91,6 +104,8 @@ function paint(ctx, el, at, svgs) {
     ctx.save(); ctx.globalAlpha *= 0.3; ctx.fillStyle = cs.color; ctx.fillRect(r.x + pad, r.y, r.width - pad * 2, 1); ctx.restore();
   }
   if (cls.contains('lk-outline')) { box(ctx, { x: r.x + 1, y: r.y + 1, width: r.width - 2, height: r.height - 2 }, radius); ctx.lineWidth = 1.5; ctx.strokeStyle = cs.color; ctx.stroke(); }
+  if (cls.contains('ev')) line(r.y, 1, cs.borderTopColor);
+  if (cls.contains('ch-c')) line(r.y + r.height, 1, cs.borderBottomColor);
   if (el.matches('li,.ac') && parseFloat(cs.borderBottomWidth)) line(r.y + r.height, 1, cs.borderBottomColor);
   if (cs.overflowX !== 'visible') { box(ctx, r, radius); ctx.clip(); }
   for (const n of el.childNodes) {
@@ -124,12 +139,25 @@ function assemble(jpeg, pw, ph, w, h, links) {
 export async function makePdf(site) {
   const host = document.createElement('div');
   host.className = 'paper';
-  host.innerHTML = renderSite(site);
+  let { blocks } = site;
+  for (const b of blocks) if (b.type === 'form') blocks = formTarget(b, site)?.mail ? setHeight(blocks, b.id, 1) : remove(blocks, b.id);
+  host.innerHTML = renderSite({ ...site, blocks });
   document.body.append(host);
   try {
     // Nothing opens in a PDF, so contact details are written out in full above the footer.
     host.querySelector('.drop')?.remove();
     host.querySelectorAll('details').forEach((d) => { d.open = true; });
+    // Nobody can type into the picture either: a form becomes one button that starts the email, questions included.
+    host.querySelectorAll('form').forEach((f) => {
+      const a = document.createElement('a'), wrap = document.createElement('div');
+      const asks = [...f.elements].filter((i) => i.name).map((i) => `${i.name.trim()}: `).join('\r\n\r\n');
+      a.className = 'fm-b';
+      a.href = `${f.dataset.mail}?subject=${encodeURIComponent(f.dataset.subject)}&body=${encodeURIComponent(asks)}`;
+      a.textContent = f.querySelector('.fm-b').textContent;
+      wrap.style.cssText = f.style.cssText;
+      wrap.append(a);
+      f.replaceWith(wrap);
+    });
     const list = contactList(site.header.menu);
     if (list) {
       const nav = document.createElement('nav');

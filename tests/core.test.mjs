@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
 import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
+import { calendarMonths, chartRows } from '../js/model.js';
 import { contactList, renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
@@ -134,6 +135,36 @@ test('the links button can be switched off, and a wide logo takes the space', ()
   assert.ok(renderSite(none).includes('hd-solo') && !renderSite(none).includes('class="act"'));
   assert.equal(clean(none).header.menu.looks.links.on, false, 'stays off after saving');
   assert.equal(clean({}).header.menu.looks.links.on, true);
+});
+test('accordion text keeps its paragraphs', () => {
+  const html = renderSite(clean({ blocks: [{ type: 'accordion', w: 4, items: [{ title: 'Q', text: 'One\nstill one\n\nTwo\n \n\nThree' }] }] }));
+  assert.equal(html.match(/<p>/g).length - 1, 3); // the footer has one too
+  assert.ok(html.includes('<p>One\nstill one</p><p>Two</p><p>Three</p>'));
+});
+test('a form needs somewhere safe to send answers', () => {
+  const make = (to, email = '') => renderSite(clean({ header: { menu: { email } }, blocks: [{ type: 'form', w: 4, to, fields: [{ label: '"><b>Name', kind: 'short', need: true }, { label: 'Size', kind: 'choice', options: 'S, <i>M' }] }] }));
+  for (const bad of ['', 'javascript:alert(1)', 'http://plain.example.com', '555 123 4567']) assert.ok(!make(bad).includes('<form'), bad);
+  assert.match(make('jo@x.com'), /<form[^>]*data-mail="mailto:jo@x\.com"/);
+  assert.match(make('', 'me@x.com'), /data-mail="mailto:me@x\.com"/, 'uses the site email');
+  const html = make('https://formspree.io/f/abc');
+  assert.match(html, /action="https:\/\/formspree\.io\/f\/abc" method="post"/);
+  assert.ok(!/<b>Name|<i>M/.test(html) && html.includes('required'));
+});
+test('calendars skip past months and dates that do not exist', () => {
+  const b = clean({ blocks: [{ type: 'calendar', w: 4, events: [{ date: '2027-03-09', title: 'B' }, { date: '2027-02-30', title: 'No' }, { date: '2026-01-05', title: 'Old' }, { date: '2027-01-15', title: 'A' }] }] }).blocks[0];
+  assert.deepEqual(calendarMonths(b, new Date(2026, 11, 30)).map(([k, l]) => [k, l.map((e) => e.title)]), [['2027-01', ['A']], ['2027-03', ['B']]]);
+  assert.deepEqual(calendarMonths(b, new Date(2030, 0, 1)).map(([k]) => k), ['2027-03']);
+  assert.ok(!renderSite(clean({ blocks: [{ type: 'calendar', w: 4 }] })).includes('cal-m'), 'an empty one is hidden');
+});
+test('charts read typed numbers, and draw every style', () => {
+  const items = ['$1,200', '45%', '-3', '(5)', 'none', '.5'].map((value) => ({ label: '<b>x', value }));
+  for (const look of ['bars', 'columns', 'line', 'donut']) {
+    const s = clean({ blocks: [{ type: 'chart', w: 4, look, items }] }), html = renderSite(s);
+    assert.deepEqual(chartRows(s.blocks[0]).map((r) => r.n), [1200, 45, -3, -5, 0.5]);
+    assert.ok(html.includes('$1,200') && !/NaN|Infinity|<b>x/.test(html), look);
+  }
+  const many = clean({ blocks: [{ type: 'chart', w: 4, look: 'donut', items: Array.from({ length: 12 }, (_, i) => ({ label: `L${i}`, value: '1' })) }] });
+  assert.equal(renderSite(many).match(/class="ch-k"/g).length, 8, 'the rest fold into Other');
 });
 test('phone and email can be switched off', () => {
   const s = clean({ header: { menu: { phone: '5551234', email: 'a@b.co', looks: { phone: { on: false } } } } });

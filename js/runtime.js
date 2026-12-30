@@ -3,6 +3,7 @@
 (() => {
   if (window.__fourby) return;
   window.__fourby = true;
+  document.documentElement.classList.add('js'); // shows the buttons that need scripts
   const live = (el) => el && !el.closest('[data-editing]');
   // Menus open by themselves (<details>); this only closes them again.
   const closeMenus = (except) => document.querySelectorAll('details.drop[open]').forEach((d) => { if (d !== except) d.open = false; });
@@ -34,10 +35,33 @@
 
   document.addEventListener('click', (e) => {
     closeMenus(e.target.closest?.('details.drop > summary')?.parentElement);
+    const go = e.target.closest?.('[data-cal]');
+    if (live(go)) { const track = go.closest('.cal-t'); track.scrollBy({ left: go.dataset.cal * track.clientWidth, behavior: 'smooth' }); }
     const t = e.target.closest?.('[data-zoom]');
     if (live(t)) zoom(t);
   });
   addEventListener('keydown', (e) => e.key === 'Escape' && closeMenus());
+
+  // A saved calendar opens on this month, or the next one with something on.
+  const now = new Date(), month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  document.querySelectorAll('.cal-t').forEach((t) => {
+    const i = [...t.children].findIndex((m) => m.dataset.m >= month);
+    if (i > 0) t.scrollLeft = i * t.clientWidth;
+  });
+
+  // Forms that go to an email address open the visitor's mail app with the answers filled in.
+  document.addEventListener('submit', (e) => {
+    const f = e.target;
+    if (!f.dataset?.mail) return;
+    e.preventDefault();
+    if (!live(f)) return;
+    const body = [...new FormData(f)].filter(([, v]) => v).map(([k, v]) => `${k.trim()}: ${v}`).join('\r\n\r\n');
+    const a = document.createElement('a');
+    a.href = `${f.dataset.mail}?subject=${encodeURIComponent(f.dataset.subject)}&body=${encodeURIComponent(body)}`;
+    a.hidden = true;
+    document.body.append(a); a.click(); a.remove();
+    f.querySelector('.fm-s').textContent = 'Your email app should open with your answers. Press send there to finish.';
+  });
 
   document.addEventListener('scroll', (e) => {
     const t = e.target;

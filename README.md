@@ -6,14 +6,16 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 
 ## Using it
 
-- **Tap** a block to select it, tap again to edit. **Hold** to pick it up, drag the blue dot to resize.
+- **Tap** a block to select it, tap again to edit. **Hold for a second and a half** to pick it up, drag the blue dot to resize.
 - **Tap an empty square** to add something there.
 - **Plus signs** are places to add anything: tap one and pick what goes there. Visitors never see the empty ones.
 - Top left is your logo or profile photo (2 squares wide). Top right is a phone square, an email square and a wide links button, each with its own colors. Any of the three can be switched off; with all of them off, a “Wide logo” spans all 4 squares.
 - The **links button** opens a list that is always in this order, leaving out anything empty: location, social media, link A, link B, link C.
+- **Forms** go to an email address: the visitor's mail app opens with the answers filled in. An `https` link from a form service sends them directly instead.
+- **Calendars** show events month by month, with an optional booking button. **Charts** come as bars, columns, a line or a donut.
 - Every page has a full-width **call to action** button, made for Google review links. It shows to visitors once it has a link.
-- Every page ends with a **footer**, words only. It starts as “The end”.
-- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, accordion, menu with prices, icon, divider (color and thickness).
+- Every page ends with a **footer**, words only. It starts as “The end”. Both are edited under **Footer**.
+- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, accordion, menu with prices, form, calendar, chart, icon, divider (color and thickness).
 - **Style** has 8 looks plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay to keep text readable.
 - Drag the dashed **Page ends here** line up or down to set how long the page is.
 - Every new site starts from the same business card.
@@ -47,7 +49,7 @@ Plain HTML, CSS and JavaScript. No build step, no server, no dependencies.
 
 Run it: `python3 -m http.server 8123`, then open http://localhost:8123
 
-Test it: `node --test tests/*.test.mjs` for the core, and `node tests/phone.e2e.cjs` (needs Playwright and the server above) for a full run on an emulated phone (set `PART` to `journey`, `page` or `features` to run one part).
+Test it: `node --test tests/*.test.mjs` for the core, and `node tests/phone.e2e.cjs` (needs Playwright and the server above) for a full run on an emulated phone (set `PART` to `journey`, `page`, `features` or `blocks` to run one part).
 
 Pushing to `main` publishes: a workflow runs the core tests, stamps the files with a version (shown under My sites) and copies them to `gh-pages`. Don't edit `gh-pages` by hand.
 

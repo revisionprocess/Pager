@@ -1,12 +1,12 @@
 // Drives the real editor on an emulated phone with real touch events.
 // Run: python3 -m http.server 8123 &  then  node tests/phone.e2e.cjs [screenshot-folder]
-// The parts are independent: set PART to journey, page or features to run them side by side.
+// The parts are independent: set PART to journey, page, features or blocks to run them side by side.
 const { chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const URL0 = process.env.URL || 'http://localhost:8123/';
 const out = process.argv[2];
-const part = process.env.PART; // 'journey', 'page' or 'features'; all when unset
+const part = process.env.PART; // 'journey', 'page', 'features' or 'blocks'; all when unset
 let page0, errs;
 
 (async () => {
@@ -106,7 +106,17 @@ let page0, errs;
   await ico.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); // clear of the top bar
   await p.waitForTimeout(200);
   const from = await mid(ico), was = await pos(idSel);
-  await touch('touchStart', ...from); await p.waitForTimeout(450);
+  // A block only lifts after a second and a half, whether or not it was already selected.
+  for (const picked of [false, true]) {
+    if (picked) await p.locator(idSel).tap();
+    await drag(from, [from[0] + c, from[1]], 1100); await p.waitForTimeout(300);
+    assert.deepEqual(await pos(idSel), was, 'a shorter hold moves nothing');
+  }
+  await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200);
+  { const at = await mid(p.locator(idSel)); if (at[1] < 560) { await drag(at, [at[0], at[1] - 200]); await p.waitForTimeout(300); assert.ok(await p.evaluate(() => scrollY) > 50, 'swiping a selected block scrolls'); } }
+  await p.locator('#dock').getByText('Done').tap(); await ico.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(600);
+  from.splice(0, 2, ...await mid(p.locator(idSel)));
+  await touch('touchStart', ...from); await p.waitForTimeout(1000); await shot('05a-holding'); await p.waitForTimeout(750);
   for (let i = 1; i <= 6; i++) { await touch('touchMove', from[0] + (c * i) / 6, from[1] + (c * i) / 6); await p.waitForTimeout(20); }
   await shot('05-dragging');
   await touch('touchEnd'); await p.waitForTimeout(300);
@@ -142,7 +152,7 @@ let page0, errs;
     await p.locator('.sheet.on .txt').tap();
     await p.locator('#dock').getByText('Done').tap();
   }
-  await p.locator('#dock').getByText('Contact').tap(); await shot('08-menu');
+  await p.locator('#dock').getByText('Links').tap(); await shot('08-menu');
   await p.waitForTimeout(400); // let it finish sliding in
   assert.ok(await p.locator('.sheet.on').evaluate((e) => Math.abs(e.getBoundingClientRect().bottom - innerHeight) < 2), 'sheet sits at the bottom');
   await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
@@ -151,6 +161,9 @@ let page0, errs;
   await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
 
   await p.locator('#dock').getByText('Preview').tap(); await shot('11-preview');
+  await p.locator('.pbar').getByRole('button', { name: 'Publish' }).tap(); await p.locator('.sheet.on').getByRole('button', { name: 'HTML' }).waitFor(); await p.waitForTimeout(350); await shot('11b-preview-publish');
+  await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
+  assert.ok(await p.locator('#view h1').isVisible(), 'still in Preview');
   await p.getByRole('button', { name: 'Back to editing' }).tap();
 
   // Save as PDF, HTML and an editable project, through the phone's share sheet and as downloads.
@@ -270,7 +283,7 @@ let page0, errs;
     assert.equal(await p.locator('#canvas h1').textContent(), 'Your name'); assert.equal(await p.locator('.sheet.on').count(), 0);
     if (out) {
       const wide = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' })).newPage();
-      await wide.goto(URL0); await wide.locator('#dock').getByText('Contact').click(); await shot('24-desktop', wide);
+      await wide.goto(URL0); await wide.locator('#dock').getByText('Links').click(); await shot('24-desktop', wide);
     }
   }
   if (!part || part === 'features') {
@@ -327,7 +340,7 @@ let page0, errs;
     await shot('35-footer'); await done();
     await p.getByRole('button', { name: 'Undo' }).tap(); await p.getByRole('button', { name: 'Redo' }).tap();
     // Switch the buttons off one by one; with none left, a wide logo spans all four squares.
-    const flip = async (k) => { await p.locator('#dock').getByText('Contact').tap(); await p.waitForTimeout(400); await p.locator('.sheet.on').getByText(k, { exact: true }).first().tap(); await p.waitForTimeout(200);
+    const flip = async (k) => { await p.locator('#dock').getByText('Links').tap(); await p.waitForTimeout(400); await p.locator('.sheet.on .seg').getByText(k, { exact: true }).first().tap(); await p.waitForTimeout(200);
       await p.locator('.sheet.on').getByText(`Show the ${k.toLowerCase()} button`).tap(); await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(400); };
     const c = await p.locator('#canvas .grid').evaluate((e) => e.offsetWidth / 4);
     const wide = async () => (await p.locator('#canvas .logo').boundingBox()).width;
@@ -355,6 +368,73 @@ let page0, errs;
     await v.setViewportSize({ width: 1200, height: 800 });
     const col = await v.locator('.phone').boundingBox();
     assert.ok(Math.abs(col.x + col.width / 2 - 600) < 10, 'centred on a computer'); await shot('38-visitor-desktop', v);
+  }
+  if (!part || part === 'blocks') {
+    await p.goto(URL0);
+    await p.evaluate(() => new Promise((ok) => { indexedDB.deleteDatabase('fourby').onsuccess = ok; setTimeout(ok, 500); }));
+    await p.reload(); await p.waitForTimeout(400);
+    const on = p.locator('.sheet.on'), done = async () => { await on.locator('.txt').tap(); await p.waitForTimeout(300); };
+    const finish = async () => { await done(); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(250); };
+    const add = async (name) => { await p.locator('#dock').getByText('Add').tap(); await on.locator('.tiles').getByText(name, { exact: true }).tap(); await p.waitForTimeout(400); };
+    assert.deepEqual(await p.locator('#dock button').allTextContents(), ['Add', 'Style', 'Links', 'Footer', 'Preview']);
+
+    // Footer: one sheet for the button and the words.
+    await p.locator('#dock').getByText('Footer').tap(); await p.waitForTimeout(400); await shot('60-footer');
+    await on.getByLabel('Link', { exact: true }).fill('https://g.page/r/example/review'); await on.getByLabel('Button text', { exact: true }).fill('Review us');
+    await on.getByLabel('Text', { exact: true }).fill('See you soon'); await done();
+    assert.equal(await p.locator('#canvas .cta').textContent(), 'Review us'); assert.equal(await p.locator('#canvas .ft').textContent(), 'See you soon');
+    await p.locator('#canvas .foot').tap(); await p.waitForTimeout(500); await shot('61-footer-text'); await done();
+
+    // Form
+    await add('Form'); await shot('62-form');
+    await on.getByLabel('Send answers to').fill('not an address'); await on.getByLabel('Button text').tap(); assert.ok(await on.locator('.note.bad').isVisible());
+    await on.getByLabel('Send answers to').fill('maya@example.com');
+    await on.getByRole('button', { name: 'Add question' }).tap(); await on.getByLabel('Question', { exact: true }).last().fill('Service');
+    await on.getByLabel('Kind of answer').last().selectOption('choice'); await on.getByLabel('Choices, separated by commas').last().fill('Repair, Install');
+    await finish();
+    // Calendar, with one event this month and one next month
+    const day = (add) => { const d = new Date(); d.setDate(15); d.setMonth(d.getMonth() + add); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-15`; };
+    await add('Calendar');
+    for (const [name, date] of [['Next one', day(1)], ['Open house', day(0)]]) {
+      await on.getByRole('button', { name: 'Add event' }).tap();
+      await on.getByLabel('Event name').last().fill(name); await on.getByLabel('Date', { exact: true }).last().fill(date); await on.getByLabel(/^Time/).last().fill('6:30 PM');
+    }
+    await shot('63-calendar'); await on.getByLabel('Booking link').fill('calendly.com/maya'); await finish();
+    // One chart of each style
+    for (const look of ['Bars', 'Columns', 'Line', 'Donut']) {
+      await add('Chart'); await on.locator('.seg').getByText(look, { exact: true }).tap(); await on.getByLabel('Title', { exact: true }).fill(`${look} by season`);
+      for (const [i, v] of ['$1,200', '$2,400', '$800'].entries()) { await on.getByLabel('Name', { exact: true }).nth(i).fill(['Spring', 'Summer', 'Fall'][i]); await on.getByLabel('Number', { exact: true }).nth(i).fill(v); }
+      if (look === 'Bars') await shot('64-chart');
+      await finish();
+    }
+    // Nothing on the page overlaps or spills out of its squares.
+    assert.deepEqual(await p.locator('#canvas .b:has(.fitme)').evaluateAll((l) => l.filter((e) => e.querySelector('.fitme').offsetHeight > e.offsetHeight + 2).length), 0);
+    assert.deepEqual(await p.locator('#canvas .b:has(.fitme)').evaluateAll((l) => l.filter((e) => e.offsetHeight - e.querySelector('.fitme').offsetHeight > e.offsetWidth / 4 + 14).map((e) => e.className + e.style.cssText + e.querySelector('.fitme').offsetHeight)), [], 'and none is taller than it needs to be');
+    if (out) await p.screenshot({ path: `${out}/65-editor.png`, fullPage: true });
+
+    await publish(); const file1 = await save('HTML'), pdf = await save('PDF'); if (out) fs.copyFileSync(pdf, `${out}/blocks.pdf`);
+    const raw = fs.readFileSync(pdf, 'latin1'); assert.ok(raw.includes('/URI(mailto:maya@example.com?subject=') && raw.includes('/URI(https://calendly.com/maya'), 'form and booking links work in the PDF');
+    for (const javaScriptEnabled of [true, false]) {
+      const v = await visitor(file1, { javaScriptEnabled });
+      assert.equal(await v.locator('.cal-m').count(), 2); assert.equal(await v.locator('.ch').count(), 4);
+      assert.equal(await v.locator('.cal-go').first().evaluate((e) => getComputedStyle(e).display !== 'none'), javaScriptEnabled, 'arrows only where they work');
+      if (!javaScriptEnabled) { if (out) await v.screenshot({ path: `${out}/66-visitor-blocks.png`, fullPage: true }); continue; }
+      await v.getByRole('button', { name: 'Later month' }).first().tap(); await v.waitForTimeout(700);
+      assert.ok(await v.locator('.cal-t').evaluate((e) => e.scrollLeft > 100), 'arrow turns the page');
+      // The answers reach the mail app; an unanswered question stops it.
+      await v.evaluate(() => { window.mails = []; addEventListener('click', (e) => { const a = e.target.closest('a[href^="mailto:"]'); if (a) { window.mails.push(a.href); e.preventDefault(); } }, true); });
+      await v.getByRole('button', { name: 'Send' }).tap(); assert.deepEqual(await v.evaluate(() => window.mails), [], 'needs a name first');
+      await v.getByLabel('Name').fill('Jo & Co'); await v.getByLabel('Email').fill('jo@example.com'); await v.getByLabel(/^Message/).fill('Hi\nthere'); await v.getByLabel(/^Service/).selectOption('Repair');
+      await v.getByRole('button', { name: 'Send' }).tap();
+      const [mail] = await v.evaluate(() => window.mails), q = new URL(mail);
+      assert.equal(q.pathname, 'maya@example.com'); assert.match(q.searchParams.get('body').replace(/\r/g, ''), /Name: Jo & Co\n\nEmail: jo@example.com\n\nMessage: Hi\nthere\n\nService: Repair/);
+      assert.ok(await v.locator('.fm-s').isVisible());
+      assert.equal(await v.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+    }
+    await done();
+    // Dark look, then Preview.
+    await p.locator('#dock').getByText('Style').tap(); await p.waitForTimeout(300); await on.locator('.themes button').nth(1).tap(); await done();
+    await p.locator('#dock').getByText('Preview').tap(); await p.waitForTimeout(400); await p.locator('#view').getByLabel('Name').fill('typed'); if (out) await p.screenshot({ path: `${out}/67-preview.png`, fullPage: true });
   }
   assert.deepEqual(errors, []);
   console.log(`phone run passed (${part || 'all'})`);
