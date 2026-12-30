@@ -1,7 +1,7 @@
 // Site data in, HTML string out. The editor, the public view and the exported
 // file all use this, so what you build is exactly what people see.
 import { icon } from './icons.js';
-import { CTA_TEXT, eventsInOrder, googleUrl, dateOf, chartRows, FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
+import { videoLink, CTA_TEXT, eventsInOrder, googleUrl, dateOf, chartRows, FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -103,11 +103,21 @@ function chartInner(b, site, edit) {
 const TAG = { h1: 'h1', h2: 'h2', h3: 'h3', body: 'p', small: 'p' };
 
 const inner = {
-  slot: (b, s, edit) => (edit ? `<div class="ph slot">${icon('plus')}${b.w > 1 ? '<span>Add</span>' : ''}</div>` : ''),
+  slot: (b, s, edit) => (!edit ? '' : b.hint ? `<div class="ph slot gh gh-${b.hint}">${b.hint === 'title' ? '<span>Title</span>' : icon('star')}</div>` : `<div class="ph slot">${icon('plus')}${b.w > 1 ? '<span>Add</span>' : ''}</div>`),
   text: (b, s, edit) => `<div class="t t-${b.style} al-${b.align} va-${b.valign}"><${TAG[b.style]} class="fitme">${esc(b.text) || (edit ? '<span class="hint">Write something</span>' : '')}</${TAG[b.style]}></div>`,
   image: (b, s, edit) => (b.src
     ? link(b.url, `pic fit-${b.fit} sh-${b.shape}`, img(s, b.src, b.alt), b.url && !b.alt ? ' aria-label="Photo link"' : '')
     : empty('image', b.w > 1 ? 'Add photo' : '', edit)),
+  /** Uploaded videos play in place. Links show a picture with a play sign; js/runtime.js plays them in place when it can. */
+  video: (b, s, edit) => {
+    const v = !b.src && videoLink(b.link), name = esc(b.title.trim() || 'Video');
+    if (!b.src && !v) return empty('video', b.w > 1 ? 'Add video' : '', edit);
+    const still = b.poster ? img(s, b.poster) : '', play = `<i class="pl">${icon('play')}</i>`;
+    if (b.src && !edit) return `<video class="vid fit-${b.fit}" controls playsinline preload="metadata" aria-label="${name}"${b.poster ? ` poster="${esc(s.assets[b.poster])}"` : ''} data-k="${esc(b.src)}" src="${esc(s.assets[b.src])}"></video>`;
+    const thumb = !b.poster && v && v.thumb ? ` style="background-image:url(${v.thumb})"` : '';
+    if (edit) return `<div class="vid fit-${b.fit}"${thumb}>${still}${play}</div>`;
+    return `<a class="vid fit-${b.fit}"${linkAttrs(v.url)}${thumb}${v.embed ? ` data-embed="${esc(v.embed)}"` : ''} aria-label="Play: ${name}">${still}${play}</a>`;
+  },
   button: (b) => `<div class="btnw sz-${b.size}">${link(b.url, `btn lk-${b.look}`, `${b.icon ? icon(b.icon) : ''}${b.text ? `<span>${esc(b.text)}</span>` : ''}`, b.text ? '' : ` aria-label="${esc(b.icon)}"`)}</div>`,
   gallery: (b, s, edit) => (b.images.length
     ? `<div class="gal" style="grid-template-columns:repeat(${b.cols},1fr)">${b.images.map((k, i) => `<button type="button" data-zoom aria-label="Open photo ${i + 1}">${img(s, k)}</button>`).join('')}</div>`
@@ -180,7 +190,8 @@ export function headerInner(site, edit, open) {
   const drop = !m.looks.links.on ? '' : edit ? `<div class="drop"><button type="button" ${attrs('links')} data-cell="links"${items ? '' : ' data-blank'} aria-label="Links">${face}</button>${open && items ? nav : ''}</div>`
     : items ? `<details class="drop"><summary ${attrs('links')} aria-label="Links">${face}</summary>${nav}</details>` : '';
   const act = cells || drop ? `<div class="act">${cells ? `<div class="pair">${cells}</div>` : ''}${drop}</div>` : '';
-  return logo || act ? `<div class="hd hd-${logo ? h.mode : 'none'}${act ? '' : ' hd-solo'}">${logo}${act}</div>` : '';
+  const wide = logo && h.mode === 'image' && h.shape === 'wide';
+  return logo || act ? `<div class="hd hd-${logo ? h.mode : 'none'}${wide ? ' hd-wide' : ''}">${logo}${act}</div>` : '';
 }
 
 /** The call to action: one full-width button on every site, such as "review us on Google". */

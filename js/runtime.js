@@ -1,4 +1,4 @@
-// Behaviour for a finished site: menu, slideshows, photo viewer. It has no
+// Behaviour for a finished site: menu, slideshows, photo viewer, videos. It has no
 // imports because exported files carry a copy of it inline.
 (() => {
   if (window.__fourby) return;
@@ -32,7 +32,28 @@
     x.focus();
   };
 
+  // iPhones play a video held in memory far more reliably than one written out in the page.
+  const videos = () => document.querySelectorAll('video[data-k][src^="data:"]').forEach((v) => {
+    if (!live(v)) return;
+    const cut = v.src.indexOf(','), type = v.src.slice(5, v.src.indexOf(';'));
+    const s = atob(v.src.slice(cut + 1)), bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+    v.src = URL.createObjectURL(new Blob([bytes], { type }));
+  });
+  document.addEventListener('page:shown', videos);
+  videos();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', videos);
+
   document.addEventListener('click', (e) => {
+    const film = e.target.closest?.('a[data-embed]');
+    // Players refuse to run in a file opened straight from a phone, so there the link opens the video's own page.
+    if (live(film) && /^http/.test(location.protocol)) {
+      e.preventDefault();
+      const f = document.createElement('iframe');
+      f.className = 'vid'; f.title = film.getAttribute('aria-label'); f.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
+      f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.src = film.dataset.embed;
+      film.replaceWith(f);
+    }
     closeMenus(e.target.closest?.('details.drop > summary')?.parentElement);
     const t = e.target.closest?.('[data-zoom]');
     if (live(t)) zoom(t);

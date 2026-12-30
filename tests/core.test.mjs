@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addRowBelow, place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
 import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
-import { nextName, endAt, eventsInOrder, googleUrl, chartRows } from '../js/model.js';
+import { videoLink, isVideo, nextName, endAt, eventsInOrder, googleUrl, chartRows } from '../js/model.js';
 import { contactList, renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
@@ -66,8 +66,8 @@ test('the starting card is valid and survives a round trip', () => {
 });
 test('visitors never see holes from empty photo spots, and chosen page length is kept', () => {
   const s = newCard();
-  assert.deepEqual([pageRows(s), pageRows(finished(s))], [5, 2]);
-  s.end = 7;
+  assert.deepEqual([pageRows(s), pageRows(finished(s))], [6, 2]);
+  s.end = 8;
   assert.equal(pageRows(finished(s)), 4);
   assert.ok(!renderSite(s).includes('slot'));
 });
@@ -134,9 +134,9 @@ test('accordions and menus are escaped, and leave out empty rows', () => {
 test('the links button can be switched off, and a wide logo takes the space', () => {
   const off = { on: false }, make = (looks) => clean({ assets: { a: 'data:image/png;base64,AAAA' }, header: { mode: 'image', src: 'a', shape: 'wide', menu: { place: '12 Main St', phone: '5551234', looks } } });
   const one = make({ links: off }), none = make({ links: off, phone: off, email: off });
-  assert.ok(!renderSite(one).includes('class="drop"') && renderSite(one).includes('tel:') && !renderSite(one).includes('hd-solo'));
+  assert.ok(!renderSite(one).includes('class="drop"') && renderSite(one).includes('tel:') && renderSite(one).includes('hd-wide'));
   assert.equal(contactList(one.header.menu).includes('Main St'), false);
-  assert.ok(renderSite(none).includes('hd-solo') && !renderSite(none).includes('class="act"'));
+  assert.ok(renderSite(none).includes('hd-wide') && !renderSite(none).includes('class="act"'));
   assert.equal(clean(none).header.menu.looks.links.on, false, 'stays off after saving');
   assert.equal(clean({}).header.menu.looks.links.on, true);
 });
@@ -201,4 +201,20 @@ test('files from when the app was called Fourby still open', async () => {
 test('pages are numbered, and space opens under a block', () => {
   assert.deepEqual([nextName([]), nextName(['Page 01', 'Mine', 'Page 9']), nextName(['Page 01 copy']), newCard().name], ['Page 01', 'Page 10', 'Page 01', 'Page 01']);
   assert.deepEqual(addRowBelow([{ id: 'a', y: 0, h: 2 }, { id: 'b', y: 0, h: 1 }, { id: 'c', y: 2, h: 1 }], 'a').map((b) => b.y), [0, 0, 3]);
+});
+test('a new page ends with a faint title and icon that visitors never see', () => {
+  const s = newCard();
+  assert.deepEqual(s.blocks.slice(-2).map((b) => [b.type, b.hint, b.x, b.y, b.w, b.h]), [['slot', 'title', 0, 5, 3, 1], ['slot', 'icon', 3, 5, 1, 1]]);
+  assert.ok(!/gh-|Title/.test(renderSite(s)));
+});
+test('video links are recognized, and only real videos are kept', () => {
+  const id = 'dQw4w9WgXcQ';
+  for (const u of [`https://www.youtube.com/watch?v=${id}`, `youtu.be/${id}?si=x`, `https://m.youtube.com/watch?app=x&v=${id}&t=3`, `https://youtube.com/shorts/${id}`]) assert.ok(videoLink(u).embed.includes(`/embed/${id}?`), u);
+  assert.match(videoLink('https://vimeo.com/123456789/abcdef1234').embed, /video\/123456789\?autoplay=1&h=abcdef1234$/);
+  assert.equal(videoLink('https://example.com/a.mp4').embed, ''); assert.equal(videoLink('javascript:alert(1)'), null); assert.equal(videoLink('me@x.com'), null);
+  const big = `data:video/mp4;base64,${'AAAA'.repeat(3e6)}`;
+  assert.deepEqual([isVideo(big), isVideo(`${big}"x`), isVideo('data:video/mp4;base64,A"onerror='), isVideo('data:text/html;base64,AAAA')], [true, false, false, false]);
+  const s = clean({ assets: { v: big, bad: 'data:video/mp4;base64,"x' }, blocks: [{ type: 'video', w: 4, h: 2, src: 'v' }, { type: 'video', y: 2, w: 4, src: 'bad' }, { type: 'video', y: 3, w: 4, link: `https://youtu.be/${id}`, title: '"><b>' }] });
+  assert.deepEqual(Object.keys(s.assets), ['v']);
+  const html = renderSite(s); assert.equal(html.match(/<video/g).length, 1); assert.equal(html.match(/data-embed/g).length, 1); assert.ok(!html.includes('"><b>'));
 });

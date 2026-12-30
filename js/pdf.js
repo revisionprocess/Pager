@@ -85,6 +85,7 @@ function paint(ctx, el, at, svgs) {
     return ctx.restore();
   }
   if (el.tagName === 'IMG') {
+    if (cls.contains('vid')) { ctx.fillStyle = cs.backgroundColor; ctx.fillRect(r.x, r.y, r.width, r.height); }
     photo(ctx, el, r, cs.objectFit, cs.objectPosition.startsWith('0') ? 0 : 0.5);
     return ctx.restore();
   }
@@ -141,6 +142,12 @@ export async function makePdf(site) {
   try {
     // Nothing opens in a PDF, so contact details are written out in full above the footer.
     host.querySelector('.drop')?.remove();
+    // A video that came from the phone is shown as its first picture.
+    host.querySelectorAll('video').forEach((v) => {
+      const still = document.createElement(v.poster ? 'img' : 'div');
+      still.className = v.className; if (v.poster) still.src = v.poster;
+      v.replaceWith(still);
+    });
     host.querySelectorAll('details').forEach((d) => { d.open = true; });
     const list = contactList(site.header.menu);
     if (list) {

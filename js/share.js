@@ -1,5 +1,5 @@
 // Files a site can be saved as, and reading them back in.
-import { clean, usedAssets } from './model.js';
+import { clean, usedAssets, isVideo } from './model.js';
 import { renderSite, esc, backing, lastColour } from './render.js';
 import { asset } from './version.js';
 
@@ -29,13 +29,15 @@ export async function makeFile(site) {
     return r.text();
   }));
   const s = trimmed(site);
+  // Videos are big, so the editable copy points at the one in the page instead of repeating it.
+  const slim = { ...s, assets: Object.fromEntries(Object.entries(s.assets).map(([k, v]) => [k, isVideo(v) ? '@page' : v])) };
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(s.name)}</title><meta name="theme-color" content="${backing(s.theme)}">
 <style>html,body{margin:0;height:100%;background:${lastColour(s.theme)}}
 ${css}</style></head><body>
 ${renderSite(s)}
-<script type="application/json" id="page-data">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>
+<script type="application/json" id="page-data">${JSON.stringify(slim).replace(/</g, '\\u003c')}</script>
 <script>${js}</script></body></html>`;
   return new File([html], `${slug(s)}.html`, { type: 'text/html' });
 }
@@ -53,5 +55,11 @@ export function readFile(text) {
     return ['page', 'fourby'].includes(p.app) && p.site ? clean(p.site) : null;
   }
   const m = text.match(/<script type="application\/json" id="(?:page|fourby)-data">([\s\S]*?)<\/script>/);
-  return m ? clean(JSON.parse(m[1])) : null;
+  if (!m) return null;
+  const s = JSON.parse(m[1]);
+  for (const k of Object.keys(s.assets || {})) if (s.assets[k] === '@page') {
+    const mark = `data-k="${k}" src="`, i = text.indexOf(mark) + mark.length;
+    s.assets[k] = i < mark.length ? '' : text.slice(i, text.indexOf('"', i));
+  }
+  return clean(s);
 }

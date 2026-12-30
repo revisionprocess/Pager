@@ -44,9 +44,10 @@ export const SOCIALS = [
 export const CHART_SAMPLE = [{ label: 'First', value: '40' }, { label: 'Second', value: '65' }, { label: 'Third', value: '25' }];
 
 export const TYPES = {
-  slot: { label: 'Empty square', icon: 'plus', w: 1, h: 1, min: 1, make: () => ({}) }, // a plus sign to tap; visitors never see it
+  slot: { label: 'Empty square', icon: 'plus', w: 1, h: 1, min: 1, make: () => ({ hint: '' }) }, // a plus sign to tap, or a faint title or icon; visitors never see it
   text: { label: 'Text', icon: 'type', w: 4, h: 1, min: 1, make: () => ({ text: '', style: 'body', align: 'left', valign: 'middle', auto: true }) },
   image: { label: 'Photo', icon: 'image', w: 4, h: 3, min: 1, make: () => ({ src: '', alt: '', fit: 'cover', shape: 'theme', bleed: false, url: '' }) },
+  video: { label: 'Video', icon: 'video', w: 4, h: 2, min: 1, make: () => ({ src: '', poster: '', link: '', fit: 'cover', bleed: false, title: '' }) },
   button: { label: 'Button', icon: 'mouse-pointer-click', w: 4, h: 1, min: 1, make: () => ({ text: 'Button', url: '', look: 'solid', size: 'slim', icon: '' }) },
   gallery: { label: 'Gallery', icon: 'layout-grid', w: 4, h: 4, min: 1, make: () => ({ images: [], cols: 2 }) },
   slides: { label: 'Slideshow', icon: 'gallery-horizontal', w: 4, h: 3, min: 2, make: () => ({ images: [], autoplay: true, bleed: false }) },
@@ -125,6 +126,16 @@ export function googleUrl(v) {
   return /^https:\/\/(calendar\.google\.com|calendar\.app\.google|www\.google\.com\/calendar)\//i.test(link) ? link : '';
 }
 
+/** A link to a video. YouTube and Vimeo ones also get an address that plays inside the page. */
+export function videoLink(v) {
+  const url = cleanUrl(v);
+  if (!/^https?:/i.test(url)) return null;
+  const y = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})(?![\w-])/i.exec(url);
+  if (y) return { url, embed: `https://www.youtube-nocookie.com/embed/${y[1]}?autoplay=1&playsinline=1&rel=0`, thumb: `https://i.ytimg.com/vi/${y[1]}/hqdefault.jpg` };
+  const m = /^https?:\/\/(?:www\.|player\.)?vimeo\.com\/(?:video\/)?(\d{5,12})(?:\/([\da-f]{6,20})|\?(?:[^#]*&)?h=([\da-f]{6,20}))?/i.exec(url), key = m && (m[2] || m[3]);
+  return { url, embed: m ? `https://player.vimeo.com/video/${m[1]}?autoplay=1${key ? `&h=${key}` : ''}` : '', thumb: '' };
+}
+
 /** "6:30 PM" in minutes, so events on one day line up. No readable time comes first. */
 const minutes = (s) => {
   const m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s);
@@ -140,7 +151,7 @@ export const chartRows = (b) => b.items.map((i) => {
   return m && { label: i.label, value: i.value.trim(), n: /^[^\d]*[-\u2212(]/.test(s) ? -Number(m[0]) : Number(m[0]) };
 }).filter(Boolean);
 
-const blank = (b) => b.type === 'slot' || (b.type === 'image' && !b.src) || (b.images && !b.images.length)
+const blank = (b) => b.type === 'slot' || (b.type === 'image' && !b.src) || (b.type === 'video' && !b.src && !videoLink(b.link)) || (b.images && !b.images.length)
   || (b.type === 'calendar' && !eventsInOrder(b).length && !cleanUrl(b.url) && !googleUrl(b.gcal))
   || (b.type === 'chart' && !chartRows(b).length);
 
@@ -148,6 +159,14 @@ export const CTA_TEXT = 'Call to Action';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+const isMedia = (v) => isVideo(v) || (!(typeof v === 'string' && v.startsWith('data:video')) && DATA.test(v));
+/** Videos are far too long for one pattern, so they are checked a piece at a time. */
+export function isVideo(v) {
+  const m = typeof v === 'string' && /^data:video\/(mp4|webm);base64,/.exec(v.slice(0, 40));
+  if (!m) return false;
+  for (let i = m[0].length; i < v.length; i += 1e5) if (!(i + 1e5 < v.length ? /^[A-Za-z0-9+/]+$/ : /^[A-Za-z0-9+/]*=*$/).test(v.slice(i, i + 1e5))) return false;
+  return v.length > m[0].length;
+}
 const str = (v, max = 5000) => (typeof v === 'string' ? v.slice(0, max) : '');
 const one = (v, options, d) => (options.includes(v) ? v : d);
 const hex = (v, d = '') => (HEX.test(v) ? v : d);
@@ -167,7 +186,8 @@ function cleanBlock(b, hasAsset) {
   const src = (v) => (hasAsset(v) ? v : '');
   const images = () => arr(b.images, 40).filter(hasAsset);
   switch (b.type) {
-    case 'slot': return o;
+    case 'slot': return { ...o, hint: one(b.hint, ['title', 'icon'], '') };
+    case 'video': return { ...o, src: src(b.src), poster: src(b.poster), link: str(b.link, 2000), fit: one(b.fit, ['cover', 'contain'], 'cover'), bleed: !!b.bleed, title: str(b.title, 300) };
     case 'text': return { ...o, text: str(b.text), style: one(b.style, ['h1', 'h2', 'h3', 'body', 'small'], 'body'), align: one(b.align, ['left', 'center', 'right'], 'left'), valign: one(b.valign, ['top', 'middle', 'bottom'], 'middle'), auto: b.auto !== false };
     case 'image': return { ...o, src: src(b.src), alt: str(b.alt, 300), fit: one(b.fit, ['cover', 'contain'], 'cover'), shape: one(b.shape, ['theme', 'square', 'circle'], 'theme'), bleed: !!b.bleed, url: url() };
     case 'button': return { ...o, text: str(b.text, 200), url: url(), look: one(b.look, ['solid', 'soft', 'outline'], 'solid'), size: one(b.size, ['slim', 'fill'], 'slim'), icon: hasIcon(b.icon) ? b.icon : '' };
@@ -279,7 +299,7 @@ export function clean(raw) {
   if (!(s.v >= 5) && s.cta?.text === 'Leave us a Google review' && !s.cta.url) s = { ...s, cta: { ...s.cta, text: CTA_TEXT } };
   const assets = {};
   for (const [k, v] of Object.entries(s.assets || {})) {
-    if (/^[\w-]{1,24}$/.test(k) && k !== '__proto__' && typeof v === 'string' && DATA.test(v)) assets[k] = v;
+    if (/^[\w-]{1,24}$/.test(k) && k !== '__proto__' && typeof v === 'string' && isMedia(v)) assets[k] = v;
   }
   const hasAsset = (k) => typeof k === 'string' && Object.hasOwn(assets, k);
   const t = s.theme || {}, h = s.header || {}, f = s.footer || {}, c = s.cta || {}, p = THEMES[0];
@@ -326,6 +346,7 @@ export function usedAssets(site) {
   if (site.header.mode === 'image') add(site.header.src, site.header.shape === 'wide' ? 4 : 2);
   for (const b of site.blocks) {
     if (b.type === 'image') add(b.src, b.w);
+    if (b.type === 'video') { add(b.src, b.w); add(b.poster, b.w); }
     if (b.type === 'slides') b.images.forEach((k) => add(k, b.w));
     if (b.type === 'gallery') b.images.forEach((k) => add(k, Math.max(1.5, b.w / b.cols)));
   }
@@ -342,5 +363,6 @@ export const newCard = (name = 'Page 01') => clean({
     { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
     { type: 'text', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },
     ...plusSigns(2),
+    { type: 'slot', y: 5, w: 3, h: 1, hint: 'title' }, { type: 'slot', x: 3, y: 5, w: 1, h: 1, hint: 'icon' },
   ].map((b) => ({ ...newBlock(b.type), ...b })),
 });

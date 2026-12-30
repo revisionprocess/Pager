@@ -82,7 +82,7 @@ let page0, errs;
   await p.locator('.sheet.on .txt').tap();
   await p.waitForTimeout(300);
   assert.ok(await p.locator('#canvas .logo img').count());
-  assert.equal(await p.locator('.b:has(.slot)').count(), 6, 'four small and two big plus squares');
+  assert.equal(await p.locator('.b:has(.slot)').count(), 8, 'four small and two big plus squares, a title and an icon');
   await p.locator('.b:has(.slot)').nth(4).scrollIntoViewIfNeeded();
   await p.waitForTimeout(300);
   await choose(async () => { await p.locator('.b:has(.slot)').nth(4).tap(); await p.locator('.tiles').getByText('Photo').tap(); }, await file(190));
@@ -213,30 +213,39 @@ let page0, errs;
     // The page ends at the footer, where you drag it to.
     const n = () => p.locator('.grid').evaluate((e) => +e.style.getPropertyValue('--rows'));
     const c = await p.evaluate(() => document.querySelector('.grid').clientWidth / 4);
-    assert.equal(await n(), 5, 'no spare rows at the bottom');
+    assert.equal(await n(), 6, 'no spare rows at the bottom'); assert.equal(await p.locator('.more').count(), 0);
+    await p.locator('.gh-title').scrollIntoViewIfNeeded(); await shot('19-ghosts');
     assert.match(await p.locator('#canvas .foot').textContent(), /The end/, 'every site has a footer');
     assert.match(await p.locator('#canvas .ctaw').textContent(), /Call to Action/, 'and a call to action');
     assert.deepEqual(await p.locator('.act button').evaluateAll((l) => l.map((e) => e.dataset.cell)), ['phone', 'email', 'links']);
     const pull = async (by) => { await p.locator('.endbar').evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(150); const [x, y] = await mid(p.locator('.endbar')); await drag([x, y], [x, y + by * c]); };
-    await pull(2); assert.equal(await n(), 7, 'dragged longer'); await shot('20-longer');
-    await pull(-1); assert.equal(await n(), 6);
+    await pull(2); assert.equal(await n(), 8, 'dragged longer'); assert.equal(await p.locator('.more').textContent(), 'Tap here to add content'); await shot('20-longer');
+    await pull(-1); assert.equal(await n(), 7);
     await pull(-6); assert.equal(await n(), 2, 'goes up to the last thing on the page'); await shot('21-end'); assert.equal(await p.locator('.b:has(.slot)').count(), 0);
     await p.waitForTimeout(1000); // after a flick this fast, the browser ignores the next tap for a moment
     await publish(); { const v = await visitor(await save('HTML')); const [g, f] = [await v.locator('.grid').boundingBox(), await v.locator('.ft').boundingBox()]; assert.ok(f.y - g.y - g.height < 12, 'footer follows the content'); await shot('21b-short', v); }
     await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
-    await p.getByRole('button', { name: 'Undo' }).tap(); await p.waitForTimeout(300); assert.equal(await n(), 6); assert.equal(await p.locator('.b:has(.slot)').count(), 6, 'undo brings the plus signs back');
-    await pull(-1); assert.equal(await n(), 5);
-    await p.getByRole('button', { name: 'Undo' }).tap(); assert.equal(await n(), 6, 'one drag is one undo');
+    await p.getByRole('button', { name: 'Undo' }).tap(); await p.waitForTimeout(300); assert.equal(await n(), 7); assert.equal(await p.locator('.b:has(.slot)').count(), 8, 'undo brings the plus signs back');
+    await pull(-1); assert.equal(await n(), 6);
+    await p.getByRole('button', { name: 'Undo' }).tap(); assert.equal(await n(), 7, 'one drag is one undo');
+    // The open space offers to be filled, full width, and the faint title and icon can be filled or deleted.
+    await p.waitForTimeout(1000); await p.locator('.more').tap(); await p.waitForTimeout(400); await p.locator('.tiles').getByText('Button').tap(); await p.waitForTimeout(400);
+    assert.deepEqual(await pos('.b:has(.btnw)'), [0, 6, 4, 1]); assert.equal(await p.locator('.more').count(), 0); await p.locator('.sheet.on .txt').tap();
+    await p.getByRole('button', { name: 'Undo' }).tap(); await p.waitForTimeout(300); assert.equal(await p.locator('.more').count(), 1);
+    await p.locator('.gh-title').tap(); await p.waitForTimeout(400); await shot('21c-ghost'); await p.getByRole('button', { name: 'Add a title' }).tap(); await p.waitForTimeout(400);
+    assert.deepEqual(await pos('.b:has(h2)'), [0, 5, 3, 1]); await p.locator('.sheet.on .txt').tap(); await p.getByRole('button', { name: 'Undo' }).tap(); await p.waitForTimeout(300);
+    await p.locator('.gh-icon').tap(); await p.waitForTimeout(400); await p.getByRole('button', { name: 'Delete this square' }).tap(); await p.waitForTimeout(300); assert.equal(await p.locator('.gh').count(), 1);
+    await p.getByRole('button', { name: 'Undo' }).tap(); await p.waitForTimeout(300); assert.equal(await p.locator('.gh').count(), 2);
     // Tapping an empty square adds there.
     const gr = await p.locator('.grid').boundingBox();
-    await p.touchscreen.tap(gr.x + c * 2.4, gr.y + c * 5.5);
+    await p.touchscreen.tap(gr.x + c * 2.4, gr.y + c * 6.5);
     await p.locator('.tiles').getByText('Icon').tap();
-    assert.deepEqual(await pos('.b:has(.ico)'), [2, 5, 1, 1], 'added where tapped');
+    assert.deepEqual(await pos('.b:has(.ico)'), [2, 6, 1, 1], 'added where tapped');
     await p.locator('.sheet.on .txt').tap(); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(300);
     // Unfinished bits are pointed out, and visitors get no holes.
     await publish(); await shot('22-publish');
     const warn = await p.locator('.warn').textContent();
-    for (const t of ['sample text', '6 plus squares', 'phone button', 'email button', 'links button', 'Call to Action']) assert.ok(warn.includes(t), t);
+    for (const t of ['sample text', 'empty squares', 'phone button', 'email button', 'links button', 'Call to Action']) assert.ok(warn.includes(t), t);
     const v = await visitor(await save('HTML'));
     assert.ok((await v.locator('.grid').boundingBox()).height < c * 3.4, 'empty squares leave no gap');
     assert.equal(await v.locator('.ft').textContent(), 'The end'); assert.equal(await v.locator('.act, .cta').count(), 0); await shot('23-visitor', v);
@@ -246,7 +255,7 @@ let page0, errs;
     await p.locator('.b:has(.slot)').first().tap(); await p.locator('.tiles').getByText('Accordion').tap(); await p.waitForTimeout(400);
     const on = p.locator('.sheet.on');
     assert.deepEqual((await pos('.b:has(.acc)')).filter((_, i) => i !== 3), [0, 2, 4], 'takes the whole row of empty squares');
-    assert.equal(await p.locator('.b:has(.slot)').count(), 2);
+    assert.equal(await p.locator('.b:has(.slot)').count(), 4);
     await on.getByLabel('Title', { exact: true }).first().fill('Do you deliver?');
     await on.getByLabel('Text shown when opened').first().fill('Yes, anywhere in the city. '.repeat(12));
     await shot('25-accordion'); await on.locator('.txt').tap(); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(300);
@@ -355,15 +364,19 @@ let page0, errs;
     await p.locator('.sheet.on textarea').fill('© 2026 Maya Lindqvist\nOpen Tue to Sat');
     await shot('35-footer'); await done();
     await p.getByRole('button', { name: 'Undo' }).tap(); await p.getByRole('button', { name: 'Redo' }).tap();
-    // Switch the buttons off one by one; with none left, a wide logo spans all four squares.
+    // A wide logo is four squares by two, cropped, with the buttons below it in one row.
     const flip = async (k) => { await p.locator('#dock').getByText('Links').tap(); await p.waitForTimeout(400); await p.locator('.sheet.on .seg').getByText(k, { exact: true }).first().tap(); await p.waitForTimeout(200);
       await p.locator('.sheet.on').getByText(`Show the ${k.toLowerCase()} button`).tap(); await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(400); };
     const c = await p.locator('#canvas .grid').evaluate((e) => e.offsetWidth / 4);
     const wide = async () => (await p.locator('#canvas .logo').boundingBox()).width;
     await p.locator('#canvas .logo').tap(); await choose(() => p.getByRole('button', { name: 'Choose photo' }).tap(), await file(60, 1200, 400)); await p.waitForTimeout(400);
     await p.locator('.sheet.on').getByText('Wide logo', { exact: true }).tap(); await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(400);
+    await p.evaluate(() => scrollTo(0, 0)); await shot('38b-widerow');
+    { const near = (a, b) => Math.abs(a - b) < c * 0.06, at = (q) => p.locator(q).boundingBox(), l = await at('#canvas .logo');
+      assert.ok(near(l.width, c * 4 - 8) && near(l.height, c * 2 - 8), 'four by two'); assert.equal(await css('#canvas .logo img', 'objectFit'), 'cover');
+      const row = await Promise.all(['phone', 'email', 'links'].map((k) => at(`#canvas [data-cell=${k}]`)));
+      assert.ok(row.every((r, i) => near(r.x, l.x + i * c) && near(r.width, c * (i < 2 ? 1 : 2) - 8) && near(r.height, c - 8) && near(r.y, l.y + l.height + 8)), JSON.stringify([c, l, row])); }
     await flip('Links'); assert.equal(await p.locator('#canvas .drop').count(), 0, 'links button removed'); await shot('39-nolinks');
-    assert.ok(await wide() < c * 2.1, 'half width while a button is left');
     await flip('Phone'); await flip('Email'); assert.ok(await wide() > c * 3.8, 'all four squares'); await shot('40-widelogo');
     await publish(); { const w = await visitor(await save('HTML')); assert.ok((await w.locator('.logo').boundingBox()).width > c * 3.8); await shot('41-visitor-wide', w); if (out) fs.copyFileSync(await save('PDF'), `${out}/wide.pdf`); }
     await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
@@ -411,6 +424,32 @@ let page0, errs;
     await p.locator('#dock').getByText('Footer').tap(); await p.waitForTimeout(400); await sw('Show the footer text'); await sw('Show the call to action'); await done();
     assert.equal(await p.locator('#canvas .cta').textContent(), 'Review us'); assert.equal(await p.locator('#canvas .ft').textContent(), 'See you soon');
 
+    // Video: from the phone, then as a link.
+    const clip = Buffer.from(await p.evaluate(async () => {
+      const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }), x = c.getContext('2d'), rec = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), got = [];
+      rec.ondataavailable = (e) => got.push(e.data); rec.start();
+      for (let i = 0; i < 14; i++) { x.fillStyle = `hsl(${i * 20} 70% 50%)`; x.fillRect(0, 0, 320, 180); await new Promise((r) => setTimeout(r, 50)); }
+      await new Promise((r) => { rec.onstop = r; rec.stop(); });
+      let s = ''; for (const b of new Uint8Array(await new Blob(got).arrayBuffer())) s += String.fromCharCode(b); return btoa(s);
+    }), 'base64');
+    await add('Video'); await shot('61d-video');
+    await choose(() => on.getByRole('button', { name: 'Choose video' }).tap(), { name: 'big.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(26e6) });
+    assert.match(await p.locator('#toast').textContent(), /over 25 MB/);
+    await choose(() => on.getByRole('button', { name: 'Choose video' }).tap(), { name: 'clip.webm', mimeType: 'video/webm', buffer: clip });
+    await on.getByRole('button', { name: 'Remove video' }).waitFor(); assert.equal(await p.locator('#canvas .vid img').count(), 1, 'shows a still'); await finish();
+    await p.locator('.share').tap(); await p.waitForTimeout(400);
+    { const path = await save('HTML'), v = await visitor(path), film = v.locator('video');
+      await film.evaluate((e) => new Promise((ok, no) => { if (e.readyState > 1) ok(); e.oncanplay = ok; e.onerror = () => no(new Error('video')); setTimeout(() => no(new Error('slow video')), 4000); }));
+      assert.match(await film.getAttribute('src'), /^blob:/); await film.scrollIntoViewIfNeeded(); await shot('61e-visitor-video', v);
+      const text = fs.readFileSync(path, 'utf8'); assert.equal(text.split('data:video/').length, 2, 'the video is in the file once');
+      assert.ok(await p.evaluate(async (t) => { const { readFile } = await import('./js/share.js'); const s = readFile(t); return s.assets[s.blocks.find((b) => b.type === 'video').src].startsWith('data:video/webm'); }, text), 'and comes back when the page is opened again');
+      const pdf = await save('PDF'); if (out) fs.copyFileSync(pdf, `${out}/video.pdf`); }
+    await done(); await p.locator('.b:has(.in-video)').tap(); await p.waitForTimeout(200); await p.locator('.b:has(.in-video)').tap(); await p.waitForTimeout(400);
+    await on.getByRole('button', { name: 'Remove video' }).tap(); await p.waitForTimeout(300); await on.getByLabel('Or paste a link').fill('https://vimeo.com/123456789'); await finish();
+    await p.locator('#dock').getByText('Preview').tap(); await p.locator('#view .vid').tap();
+    assert.match(await p.locator('#view iframe').getAttribute('src'), /^https:\/\/player\.vimeo\.com\/video\/123456789/); await p.getByText('Back to editing').tap();
+    await p.locator('.b:has(.in-video)').tap(); await p.locator('#dock').getByText('Delete').tap(); await p.waitForTimeout(300);
+
     // Space opens under the picked block, even the last one on the page.
     const top = (q) => p.locator(q).first().evaluate((e) => Math.round(+getComputedStyle(e.closest('.b')).getPropertyValue('--y'))), rowsNow = () => p.locator('#canvas .grid').evaluate((e) => +e.style.getPropertyValue('--rows'));
     const [y1, y2, r1] = [await top('#canvas h1'), await top('#canvas .slot'), await rowsNow()];
@@ -420,7 +459,7 @@ let page0, errs;
 
     // Events: tap days on the month view, which only the editor has.
     await p.locator('#dock').getByText('Add').tap(); await p.waitForTimeout(300); await shot('62-add');
-    assert.deepEqual(await on.locator('.tiles button').allTextContents(), ['H1 title', 'H2 title', 'Text', 'List', 'Photo', 'Gallery', 'Slideshow', 'Button', 'Accordion', 'Events', 'Menu', 'Divider', 'Icon', 'Chart']);
+    assert.deepEqual(await on.locator('.tiles button').allTextContents(), ['H1 title', 'H2 title', 'Text', 'List', 'Photo', 'Video', 'Gallery', 'Slideshow', 'Button', 'Accordion', 'Events', 'Menu', 'Divider', 'Icon', 'Chart']);
     assert.equal(await on.locator('.tiles').getByText(/^(Form|Calendar)$/).count(), 0); await on.locator('.txt').tap(); await p.waitForTimeout(300);
     await add('Events');
     await on.getByRole('button', { name: 'Later month' }).tap(); await on.locator('.cal-g').getByText('15', { exact: true }).tap(); await on.getByLabel('Event title').last().fill('Next one');

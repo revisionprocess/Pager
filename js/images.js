@@ -43,3 +43,33 @@ export async function importFile(file) {
   const u = URL.createObjectURL(file);
   try { return await shrink(u, 1400, 0.82); } finally { URL.revokeObjectURL(u); }
 }
+
+export const MAX_VIDEO = 25; // MB: the whole page, video included, has to fit in one file
+/** Read a video, with a still from its start to show before it plays. */
+export async function importVideo(file) {
+  if (file.size > MAX_VIDEO * 1e6) throw new Error('too big');
+  const u = URL.createObjectURL(file), v = document.createElement('video');
+  const until = (ev, ms) => new Promise((ok, no) => { v.addEventListener(ev, ok, { once: true }); v.addEventListener('error', () => no(new Error('unreadable video')), { once: true }); setTimeout(() => no(new Error('slow')), ms); });
+  try {
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    const ready = until('loadedmetadata', 10000);
+    v.src = u; v.load();
+    await ready;
+    if (!v.videoWidth) throw new Error('no picture');
+    const ratio = v.videoHeight / v.videoWidth;
+    let poster = '';
+    try {
+      const there = until('seeked', 4000);
+      v.currentTime = 0.1;
+      await there;
+      const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      poster = c.toDataURL('image/jpeg', 0.8);
+    } catch { /* it plays, it just has no still */ }
+    const data = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => no(f.error); f.readAsDataURL(file); });
+    // iPhone .mov files are MP4 inside, and more browsers play them under that name.
+    const type = /webm/i.test(file.type) ? 'webm' : 'mp4';
+    return { url: `data:video/${type};base64,${data.slice(data.indexOf(',') + 1)}`, poster, ratio };
+  } finally { v.removeAttribute('src'); URL.revokeObjectURL(u); }
+}

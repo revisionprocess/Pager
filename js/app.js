@@ -1,10 +1,10 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
 import { hit, place, insert, remove, setHeight, addRowBelow, rows, COLS } from './layout.js';
-import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, nextName, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, nextName, videoLink, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
 import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
 import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
-import { pick, importFile } from './images.js';
+import { pick, importFile, importVideo, MAX_VIDEO } from './images.js';
 import { makeFile, makeProject, readFile, unpack, slug } from './share.js';
 import { makePdf } from './pdf.js';
 import { VERSION, newer, update } from './version.js';
@@ -123,6 +123,17 @@ function draw(blocks = site.blocks) {
   // While a block is in hand there is always a free row below to drop it in.
   const n = Math.max(rows(blocks), site.end, g?.mode ? rows(g.now) + 1 : 0);
   grid.style.setProperty('--rows', n);
+  // Open space at the end of the page invites something to go there.
+  const free = rows(blocks);
+  let more = $('.more', grid);
+  if (g?.mode || n <= free) more?.remove();
+  else {
+    if (!more) {
+      more = h('button', { type: 'button', className: 'more', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addSheet({ x: 0, y: rows(site.blocks) }); } } }, ic('plus'), 'Tap here to add content');
+      grid.append(more);
+    }
+    more.style.setProperty('--at', free);
+  }
   const bar = $('.endbar', page);
   bar.setAttribute('aria-valuenow', n);
   setHTML(bar, `${icon('chevron-up')}<span>${bar.classList.contains('on') ? `${n} row${n === 1 ? '' : 's'}` : 'Page ends here'}</span>${icon('chevron-down')}`);
@@ -228,7 +239,7 @@ function down(e) {
   const el = e.target.closest('.b');
   g = {
     id: el?.dataset.id, el, pid: e.pointerId, x: e.clientX, y: e.clientY, sy: scrollY, cx: e.clientX, cy: e.clientY,
-    mode: null, resize: !!e.target.closest('.rz'),
+    more: !!e.target.closest('.more'), mode: null, resize: !!e.target.closest('.rz'),
   };
   if (el && !g.resize) {
     g.timer = setTimeout(() => lift(), HOLD);
@@ -306,9 +317,10 @@ function up(e) {
 function tap(d) {
   if (d.id) {
     if (d.id === sel && !sheetOpen()) editSheet();
-    else { closeSheet(); select(d.id); if (block().type === 'slot') editSheet(); else if (needsPhotos(block())) editSheet(); }
+    else { closeSheet(); select(d.id); if (block().type === 'slot') editSheet(); else if (needsPhotos(block()) || needsVideo(block())) editSheet(); }
     return;
   }
+  if (d.more) { closeSheet(); select(null); return addSheet({ x: 0, y: rows(site.blocks), col: Math.min(3, Math.floor((d.x - grid.getBoundingClientRect().left) / cell())) }); }
   if (sel || sheetOpen()) { closeSheet(); return select(null); }
   const r = grid.getBoundingClientRect();
   addSheet({ x: Math.min(3, Math.floor((d.x - r.left) / cell())), y: Math.floor((d.y - r.top) / cell()) });
@@ -331,6 +343,26 @@ addEventListener('keydown', (e) => {
 
 /* ---------- photos ---------- */
 const needsPhotos = (b) => (b.type === 'image' && !b.src) || (b.images && !b.images.length);
+const needsVideo = (b) => b.type === 'video' && !b.src && !videoLink(b.link);
+async function fillVideo(id) {
+  const [f] = await pick(false, 'video/*');
+  if (!f) return;
+  toast('Adding video…');
+  try {
+    const { url, poster, ratio } = await importVideo(f), b = block(id);
+    if (!b) return;
+    const k = uid(), p = poster && uid();
+    site.assets[k] = url; if (p) site.assets[p] = poster;
+    change(() => {
+      const first = !b.src;
+      site.blocks = site.blocks.map((q) => (q.id === id ? { ...q, src: k, poster: p } : q));
+      if (first && b.w === 4) site.blocks = setHeight(site.blocks, id, Math.min(6, Math.max(1, Math.round(4 * ratio))));
+    });
+    toast('Video added');
+  } catch (e) {
+    toast(e.message === 'too big' ? `That video is over ${MAX_VIDEO} MB. Trim it, or paste a YouTube or Vimeo link.` : "This browser can't play that video. Try an MP4, or paste a link.");
+  }
+}
 async function addPhotos(multiple) {
   const files = await pick(multiple), out = [];
   for (const f of files) {
@@ -357,7 +389,8 @@ async function fillPhotos(id) {
 /** Add a block. Given an empty square, the new block takes its exact place and size. */
 function addSheet(at) {
   const slot = at?.type === 'slot' && at;
-  const spot = at || (sel ? { x: 0, y: block().y + block().h } : { x: 0, y: rows(site.blocks) });
+  const { col, ...place0 } = at || {}; // small things land where the finger was, wide ones start at the left
+  const spot = (at && place0) || (sel ? { x: 0, y: block().y + block().h } : { x: 0, y: rows(site.blocks) });
   const add = (type, extra = {}) => {
     const { min } = TYPES[type];
     let at4 = null, used = slot ? [slot] : [];
@@ -365,7 +398,7 @@ function addSheet(at) {
       const wide = { id: '', x: 0, y: slot.y, w: COLS, h: slot.h }, met = site.blocks.filter((k) => hit(k, wide));
       if (met.every((k) => k.type === 'slot')) { at4 = { x: 0, w: COLS }; used = met; }
     }
-    const b = newBlock(type, slot ? { ...extra, x: slot.x, y: slot.y, w: Math.max(min, slot.w), h: slot.h, ...at4 } : { ...spot, ...extra });
+    const b = newBlock(type, slot ? { ...extra, x: slot.x, y: slot.y, w: Math.max(min, slot.w), h: slot.h, ...at4 } : { ...spot, ...(col && TYPES[type].w === 1 ? { x: col } : {}), ...extra });
     if (slot && !at4 && 'auto' in b) b.auto = false; // keep the size of the square it fills
     const key = `add.${b.id}`;
     change(() => {
@@ -376,13 +409,17 @@ function addSheet(at) {
     editSheet(type === 'text');
     if (needsPhotos(b)) fillPhotos(b.id).then(() => sheetOpen() && sel === b.id && editSheet());
   };
+  const hint = slot && { title: ['Add a title', 'heading-2', () => add('text', { style: 'h2' })], icon: ['Add an icon', 'smile', () => add('icon')] }[slot.hint];
   const tile = (label, i, on) => h('button', { type: 'button', onclick: on }, ic(i), label);
   sheet({
-    title: 'Add', done: 'Cancel', body: h('div', { className: 'tiles' },
-      tile('H1 title', 'heading-1', () => add('text', { style: 'h1' })),
-      tile('H2 title', 'heading-2', () => add('text', { style: 'h2' })),
-      tile('Text', 'type', () => add('text')),
-      ...['list', 'image', 'gallery', 'slides', 'button', 'accordion', 'calendar', 'prices', 'divider', 'icon', 'chart'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
+    title: 'Add', done: 'Cancel', body: h('div', { style: 'display:contents' },
+      hint && h('button', { type: 'button', className: 'big', onclick: hint[2] }, ic(hint[1]), hint[0]),
+      h('div', { className: 'tiles' },
+        tile('H1 title', 'heading-1', () => add('text', { style: 'h1' })),
+        tile('H2 title', 'heading-2', () => add('text', { style: 'h2' })),
+        tile('Text', 'type', () => add('text')),
+        ...['list', 'image', 'video', 'gallery', 'slides', 'button', 'accordion', 'calendar', 'prices', 'divider', 'icon', 'chart'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
+      slot && h('button', { type: 'button', className: 'line red', onclick: () => { sel = slot.id; removeSel(); } }, ic('trash-2'), 'Delete this square')),
   });
 }
 
@@ -483,6 +520,19 @@ function editSheet(focus) {
       linkField(b.url, set('url'), 'Link when tapped'),
       field('Description', b.alt, set('alt'), { placeholder: 'For people who use screen readers' }),
     ],
+    video: () => {
+      const again = () => sel === id && sheetOpen() && editSheet();
+      const cover = async () => { const [p] = await addPhotos(false); if (p) { edit(id, { poster: p.k }); again(); } };
+      return [
+        h('button', { type: 'button', className: b.src || b.link ? 'line' : 'big', onclick: () => fillVideo(id).then(again) }, ic('video'), b.src ? 'Replace video' : 'Choose video'),
+        b.src && h('button', { type: 'button', className: 'line', onclick: () => { edit(id, { src: '', poster: '' }); again(); } }, 'Remove video'),
+        !b.src && h('div', { className: 'note' }, `Up to ${MAX_VIDEO} MB, so a short clip. For anything longer, paste a link.`),
+        !b.src && field('Or paste a link', b.link, set('link'), { type: 'text', inputMode: 'url', autocapitalize: 'none', spellcheck: false, placeholder: 'YouTube or Vimeo link', check: (v) => (v.trim() && !videoLink(v) ? "That doesn't look like a link to a video." : '') }),
+        h('button', { type: 'button', className: 'line', onclick: cover }, ic('image'), b.poster ? 'Replace cover picture' : 'Choose cover picture'),
+        seg('Fit', [['cover', 'Fill the squares'], ['contain', 'Show whole video']], b.fit, set('fit')),
+        toggle('Stretch to screen edge', b.bleed, set('bleed')),
+        field('Description', b.title, set('title'), { placeholder: 'For people who use screen readers' })];
+    },
     button: () => [
       field('Label', b.text, set('text')), linkField(b.url, set('url')),
       seg('Look', looks, b.look, set('look')),
@@ -550,7 +600,7 @@ function editSheet(focus) {
     body: h('div', { className: 'sh-form', style: 'display:contents' }, ...parts[b.type](),
       h('div', {}, size('w', TYPES[b.type].min, 4), size('h', 1, 60)),
       fillSwatches('Background', b.bg, set('bg', 'auto' in b)),
-      !needsPhotos(b) && !['image', 'gallery', 'slides', 'divider'].includes(b.type) && inkSwatches(b.type === 'icon' ? 'Icon color' : 'Text color', b.color, set('color')),
+      !needsPhotos(b) && !['image', 'video', 'gallery', 'slides', 'divider'].includes(b.type) && inkSwatches(b.type === 'icon' ? 'Icon color' : 'Text color', b.color, set('color')),
       h('button', { type: 'button', className: 'line red', onclick: removeSel }, ic('trash-2'), 'Delete')),
   });
   if (focus) $('textarea', el)?.focus({ preventScroll: true });
@@ -567,7 +617,7 @@ function logoSheet() {
       seg('Show', [['image', 'Photo'], ['text', 'Name'], ['none', 'Nothing']], hd.mode, mode),
       hd.mode === 'image' && h('button', { type: 'button', className: hd.src ? 'line' : 'big', onclick: choose }, ic('camera'), hd.src ? 'Replace photo' : 'Choose photo'),
       hd.mode === 'image' && seg('Shape', [['circle', 'Circle'], ['rounded', 'Rounded'], ['wide', 'Wide logo']], hd.shape, set('shape')),
-      hd.mode === 'image' && h('div', { className: 'note' }, 'A wide logo fills all 4 squares when the phone, email and links buttons are switched off in Links.'),
+      hd.mode === 'image' && h('div', { className: 'note' }, 'A wide logo is cropped to 4 squares wide and 2 tall. The phone, email and links buttons move below it.'),
       hd.mode === 'text' && field('Name', hd.title, set('title', 'title'), { placeholder: site.name })),
   });
   scrollTo({ top: 0, behavior: 'smooth' });
@@ -779,7 +829,8 @@ function unfinished() {
   const m = site.header.menu, out = [];
   if (site.blocks.some((b) => b.type === 'text' && /^(Your name|Say what you do in a sentence)/.test(b.text))) out.push('Some sample text is still there.');
   const free = site.blocks.filter((b) => b.type === 'slot').length;
-  if (free) out.push(`${free} plus ${free === 1 ? 'square is' : 'squares are'} still empty. Visitors won't see ${free === 1 ? 'it' : 'them'}.`);
+  if (free) out.push(`${free} empty ${free === 1 ? 'square' : 'squares'} won't show to visitors.`);
+  if (site.blocks.some(needsVideo)) out.push("A video spot is empty, so it won't show.");
   if (site.blocks.some(needsPhotos)) out.push("A photo spot is empty, so it won't show.");
   for (const b of site.blocks) {
     if (b.type === 'calendar' && !eventsInOrder(b).length && !cleanUrl(b.url) && !googleUrl(b.gcal)) out.push("An events section has no events or calendar link, so it won't show.");
@@ -825,6 +876,7 @@ function publishSheet() {
 /* ---------- preview, visiting, start ---------- */
 function show(s) {
   $('#view').innerHTML = renderSite(s);
+  document.dispatchEvent(new Event('page:shown'));
   $('#view').hidden = false;
   $('#editor').hidden = true;
   document.body.style.background = lastColour(s.theme);
