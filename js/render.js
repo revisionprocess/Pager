@@ -18,11 +18,14 @@ export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) 
 export const backing = (t) => (t.photo && t.tint) || t.bg;
 export const lastColour = (t) => (t.photo && t.tint) || t.bg2 || t.bg;
 
+/** Text on a card. Cards are solid and keep the look's own color, whatever photo and overlay lie behind them. */
+const onCard = (t) => (contrast(t.fg, t.bg) >= 4.5 ? t.fg : inkOn(t.bg));
+
 /** Background and text colour for a block, the menu button or the footer. */
 function paint(bg, color, t) {
   const fill = bg === 'card' ? 'var(--card)' : bg === 'accent' ? t.accent : bg;
-  const ink = color === 'accent' ? t.accent : color || (bg === 'accent' ? inkOn(t.accent) : bg.startsWith('#') ? inkOn(bg) : '');
-  return { fill, css: `${fill ? `background:${fill};` : ''}${ink ? `color:${ink};--fg:${ink};` : ''}` };
+  const ink = color === 'accent' ? (bg === 'card' && contrast(t.accent, t.bg) < 1.5 ? inkOn(t.bg) : t.accent) : color || (bg === 'card' ? onCard(t) : '') || (bg === 'accent' ? inkOn(t.accent) : bg.startsWith('#') ? inkOn(bg) : '');
+  return { fill, css: `${fill ? `background:${fill};` : ''}${ink ? `color:${ink};--fg:${ink};--own:${ink};` : ''}` };
 }
 
 const linkAttrs = (url) => {
@@ -43,7 +46,7 @@ const paras = (text) => text.split(/\n[^\S\n]*\n\s*/).filter((p) => p.trim()).ma
 
 /** Colour for marks and buttons inside a block: the accent, unless it would vanish on the block's background. */
 function markColour(b, t) {
-  const under = b.bg === 'accent' ? t.accent : b.bg.startsWith('#') ? b.bg : backing(t);
+  const under = b.bg === 'accent' ? t.accent : b.bg.startsWith('#') ? b.bg : b.bg === 'card' ? t.bg : backing(t);
   const c = contrast(t.accent, under) < 1.5 ? inkOn(under) : t.accent;
   return { c, under, css: `--c:${c};--on-c:${inkOn(c)}` };
 }
@@ -183,6 +186,7 @@ export function headerInner(site, edit, open) {
 /** The call to action: one full-width button on every site, such as "review us on Google". */
 export function ctaInner(site, edit) {
   const c = site.cta, a = linkAttrs(c.url);
+  if (!c.on) return '';
   if (!a && !edit) return '';
   const inside = `${c.icon ? icon(c.icon) : ''}<span>${esc(c.text.trim() || CTA_TEXT)}</span>`;
   const style = ` style="${paint(c.bg, c.color, site.theme).css}"`;
@@ -192,6 +196,7 @@ export function ctaInner(site, edit) {
 /** Every page ends with this: words only. */
 export function footerInner(site) {
   const f = site.footer, { css } = paint(f.bg, f.color, site.theme);
+  if (!f.on) return '';
   return `<div class="ft al-${f.align}${f.line ? ' ft-line' : ''}" style="${css}"><p>${esc(f.text.trim() ? f.text : 'The end')}</p></div>`;
 }
 
@@ -205,7 +210,8 @@ export function backdrop(site) {
 export function siteStyle(site) {
   const t = site.theme;
   const back = `background:${t.bg2 && !t.photo ? `linear-gradient(${t.bg},${t.bg2})` : backing(t)}`;
-  return `--bg:${backing(t)};--fg:${t.fg};--accent:${t.accent};--on-accent:${inkOn(t.accent)};--r:${CORNERS[t.corners]};--g:${SPACING[t.spacing]};font-family:${FONTS[t.font][1].replace(/"/g, "'")};${back}`;
+  const ink = onCard(t), card = `color-mix(in srgb,${ink} 8%,${t.bg})`;
+  return `--card:${card};--on-card:${ink};${t.photo ? `--ph:${card};--on-ph:${ink};` : ''}--bg:${backing(t)};--fg:${t.fg};--accent:${t.accent};--on-accent:${inkOn(t.accent)};--r:${CORNERS[t.corners]};--g:${SPACING[t.spacing]};font-family:${FONTS[t.font][1].replace(/"/g, "'")};${back}`;
 }
 
 // Blocks whose words can need more room than planned; the rows around them stretch to fit.

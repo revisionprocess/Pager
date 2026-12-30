@@ -144,10 +144,10 @@ function chrome() {
     btn('check', 'Done', () => select(null), 'ok'),
   ] : [
     btn('plus', 'Add', () => addSheet(), 'main'),
-    btn('palette', 'Style', styleSheet, 't-red'),
-    btn('link', 'Links', () => contactSheet(), 't-yellow'),
-    btn('rectangle-horizontal', 'Footer', () => footerSheet(), 't-green'),
-    btn('play', 'Preview', preview, 't-blue'),
+    btn('palette', 'Style', styleSheet),
+    btn('link', 'Links', () => contactSheet()),
+    btn('rectangle-horizontal', 'Footer', () => footerSheet()),
+    btn('play', 'Preview', preview),
   ]));
 }
 
@@ -379,10 +379,10 @@ function addSheet(at) {
   const tile = (label, i, on) => h('button', { type: 'button', onclick: on }, ic(i), label);
   sheet({
     title: 'Add', done: 'Cancel', body: h('div', { className: 'tiles' },
-      tile('Title', 'heading-1', () => add('text', { style: 'h1' })),
-      tile('Heading', 'heading-2', () => add('text', { style: 'h2' })),
+      tile('H1 title', 'heading-1', () => add('text', { style: 'h1' })),
+      tile('H2 title', 'heading-2', () => add('text', { style: 'h2' })),
       tile('Text', 'type', () => add('text')),
-      ...['image', 'gallery', 'slides', 'button', 'list', 'accordion', 'prices', 'calendar', 'chart', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
+      ...['list', 'image', 'gallery', 'slides', 'button', 'accordion', 'calendar', 'prices', 'divider', 'icon', 'chart'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
   });
 }
 
@@ -576,7 +576,7 @@ function logoSheet() {
 const inkSwatches = (label, value, on) => swatches(label, [['', 'Automatic', ''], ['accent', 'Accent', site.theme.accent], ['#ffffff', 'White', '#ffffff'], ['#1f1f1e', 'Black', '#1f1f1e']], value, on);
 const fillSwatches = (label, value, on) => {
   const t = site.theme;
-  return swatches(label, [['', 'None', ''], ['card', 'Card', `color-mix(in srgb,${t.fg} 8%,${backing(t)})`], ['accent', 'Accent', t.accent]], value, on);
+  return swatches(label, [['', 'None', ''], ['card', 'Card', `color-mix(in srgb,${t.fg} 8%,${t.bg})`], ['accent', 'Accent', t.accent]], value, on);
 };
 
 let menuShown = false; // the drop-down is held open on the canvas while it is being edited
@@ -641,25 +641,32 @@ function footerSheet(atText = false) {
   select(null);
   const f = site.footer, c = site.cta;
   const set = (part, k) => (v) => change(() => { site[part] = { ...site[part], [k]: v }; }, `${part}.${k}`);
-  const words = section('Footer text');
+  const words = section('Footer');
+  /** A switch, with everything about that part folded away while it is off. */
+  const part = (k, label, ...kids) => {
+    const box = h('div', { className: 'part', hidden: !site[k].on }, kids);
+    return [toggle(label, site[k].on, (v) => { set(k, 'on')(v); box.hidden = !v; }), box];
+  };
   sheet({
     title: 'Footer', tone: 'green', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      section('Call to action button'),
+      section('Call to action'),
+      ...part('cta', 'Show the call to action',
       field('Button text', c.text, set('cta', 'text'), { placeholder: CTA_TEXT }),
       linkField(c.url, set('cta', 'url')),
       h('div', { className: 'note' }, 'For Google reviews: in your Google Business Profile, choose to ask for reviews, copy the link it gives you, and paste it here. Any other link, email or phone number works too.'),
       fillSwatches('Button color', c.bg, set('cta', 'bg')),
       inkSwatches('Button text color', c.color, set('cta', 'color')),
-      iconPicker('Button icon', c.icon, set('cta', 'icon'), true),
+      iconPicker('Button icon', c.icon, set('cta', 'icon'), true)),
       words,
+      ...part('footer', 'Show the footer',
       field('Text', f.text, set('footer', 'text'), { area: true, placeholder: 'The end', hint: 'Words only. Left empty, it says The end.' }),
       seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('footer', 'align')),
       toggle('Line above', f.line, set('footer', 'line')),
       fillSwatches('Footer background', f.bg, set('footer', 'bg')),
-      inkSwatches('Footer text color', f.color, set('footer', 'color'))),
+      inkSwatches('Footer text color', f.color, set('footer', 'color')))),
   });
   if (atText) { const box = words.closest('.sh-body'); box.scrollTop += words.getBoundingClientRect().top - box.getBoundingClientRect().top - 6; }
-  requestAnimationFrame(() => scrollBy({ top: $('.ctaw', page).getBoundingClientRect().top - innerHeight * 0.12, behavior: 'smooth' }));
+  requestAnimationFrame(() => scrollBy({ top: $('.endbar', page).getBoundingClientRect().top - innerHeight * 0.12, behavior: 'smooth' }));
 }
 
 /** Keep text and buttons visible when what's behind them changes from light to dark. */
@@ -672,8 +679,10 @@ function legible(t) {
 
 /** Pieces given their own black or white ink swap it when the page behind them would swallow it. */
 function recolor(from, t) {
-  const back = backing(t), ink = inkOn(back) === '#ffffff' ? '#ffffff' : '#1f1f1e';
-  const fix = (o) => ((o.bg === '' || o.bg === 'card') && /^#(ffffff|1f1f1e|000000)$/.test(o.color) && contrast(o.color, back) < 1.6 ? { ...o, color: ink } : o);
+  const fix = (o) => {
+    const back = o.bg === 'card' || o.look === 'soft' ? t.bg : backing(t);
+    return (o.bg === '' || o.bg === 'card') && /^#(ffffff|1f1f1e|000000)$/.test(o.color) && contrast(o.color, back) < 1.6 ? { ...o, color: inkOn(back) === '#ffffff' ? '#ffffff' : '#1f1f1e' } : o;
+  };
   const { menu } = from.header;
   return {
     blocks: from.blocks.map(fix), cta: fix(from.cta), footer: fix(from.footer),
@@ -717,13 +726,13 @@ function styleSheet() {
       h('button', { type: 'button', className: has ? 'line' : 'big', onclick: photo }, ic('image'), has ? 'Replace photo' : 'Choose background photo'),
       over,
       has && h('button', { type: 'button', className: 'line', onclick: () => { back({ photo: '' }); styleSheet(); } }, 'Remove photo'),
-      !has && swatches('Background color', [['#ffffff', 'White', '#ffffff'], ['#000000', 'Black', '#000000'], ...THEMES.slice(1, 5).map((p) => [p.bg, p.name, p.bg])], now.bg, (v) => back({ bg: v }, 'theme.bg', was)),
+      !has && swatches('Background color', [['#ffffff', 'White', '#ffffff'], ['#000000', 'Black', '#000000'], ...THEMES.slice(3).map((p) => [p.bg, p.name, p.bg])], now.bg, (v) => back({ bg: v }, 'theme.bg', was)),
       !has && h('div', { className: 'note' }, 'Text, icons and buttons switch between dark and light to stay readable.'),
       !has && swatches('Fade to', [['', 'No fade', '']], now.bg2, (v) => back({ bg2: v }, 'theme.bg2', was))];
   };
   const colors = () => [
     swatches('Text', [['#1f1f1e', 'Black', '#1f1f1e'], ['#ffffff', 'White', '#ffffff']], site.theme.fg, set('fg')),
-    swatches('Accent', ['#1f1f1e', '#0b63ce', '#2b7a3d', '#c2255c', '#b4532a', '#ffd166'].map((c) => [c, c, c]), site.theme.accent, set('accent')),
+    swatches('Accent', [['#1f1f1e', 'Black'], ['#285a86', 'Blue'], ['#2f6b52', 'Green'], ['#96472b', 'Clay'], ['#7d2f45', 'Wine'], ['#d6b678', 'Gold']].map(([c, name]) => [c, name, c]), site.theme.accent, set('accent')),
     h('div', { className: 'note' }, 'Accent is used for buttons and highlights. Each block can also have its own colors.')];
   sheet({
     title: 'Style', tone: 'red', modal: false, onclose: () => { lastKey = null; },
@@ -779,7 +788,7 @@ function unfinished() {
     if (b.type === 'chart' && JSON.stringify(b.items) === JSON.stringify(CHART_SAMPLE)) out.push('A chart still has its sample numbers.');
   }
   site.blocks.filter((b) => b.type === 'button' && !cleanUrl(b.url)).forEach((b) => out.push(`The button “${b.text || b.icon}” has no link.`));
-  if (!cleanUrl(site.cta.url)) out.push(`The “${site.cta.text.trim() || CTA_TEXT}” button has no link, so it won't show.`);
+  if (site.cta.on && !cleanUrl(site.cta.url)) out.push(`The “${site.cta.text.trim() || CTA_TEXT}” button has no link, so it won't show.`);
   for (const [k, make] of [['phone', phoneUrl], ['email', emailUrl]]) if (m.looks[k].on && !make(m[k])) out.push(`The ${k} button is empty, so it won't show.`);
   if (m.looks.links.on && ![m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("The links button is empty, so it won't show.");
   return out;

@@ -13,10 +13,10 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 - The **links button** opens a list that is always in this order, leaving out anything empty: location, social media, link A, link B, link C.
 - **Events** are added by tapping days on a month view that only you see. Visitors get a list in date order, and tap an event to read its description. Buttons can link to Calendly and Google Calendar.
 - **Charts** come as bars, columns, a line or a donut.
-- Every page has a full-width **call to action** button, for a Google review link, a booking page or anything else. It shows to visitors once it has a link.
-- Every page ends with a **footer**, words only. It starts as “The end”. Both are edited under **Footer**.
+- Pages start with a full-width **call to action** button, for a Google review link, a booking page or anything else. It shows to visitors once it has a link.
+- Below it is a **footer**, words only, which starts as “The end”. Both are edited, or switched off, under **Footer**.
 - Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, accordion, menu with prices, events, chart, icon, divider (color and thickness).
-- **Style** has 8 looks plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay. Text and elements switch between dark and light when the background would hide them.
+- **Style** has 8 looks (2 white, 2 dark, 4 colored) plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay. The overlay sits between the photo and everything on the page. Text and elements switch between dark and light when the background would hide them.
 - Drag the dashed **Page ends here** line to set how long the page is, right up to the last thing on it. Plus signs left below the line are cleared.
 - Every new site starts from the same business card.
 - Sites save by themselves in the browser on that device.

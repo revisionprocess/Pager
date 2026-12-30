@@ -157,7 +157,7 @@ let page0, errs;
   assert.ok(await p.locator('.sheet.on').evaluate((e) => Math.abs(e.getBoundingClientRect().bottom - innerHeight) < 2), 'sheet sits at the bottom');
   await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
   await p.locator('#dock').getByText('Style').tap(); await shot('09-style');
-  await p.locator('.themes').getByText('Cream').tap(); await shot('10-cream');
+  await p.locator('.themes').getByText('Clay').tap(); await shot('10-clay');
   await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
 
   await p.locator('#dock').getByText('Preview').tap(); await shot('11-preview');
@@ -313,6 +313,7 @@ let page0, errs;
     await shot('30-divider'); await done(); await p.locator('#dock').getByText('Done').tap();
 
     // Background photo with an adjustable overlay.
+    const on = p.locator('.sheet.on');
     await p.locator('#dock').getByText('Style').tap();
     await p.locator('.sheet.on').getByRole('button', { name: 'Background' }).tap(); await shot('29-background');
     await choose(() => p.getByRole('button', { name: 'Choose background photo' }).tap(), await file(30, 900, 1600));
@@ -321,10 +322,19 @@ let page0, errs;
     assert.equal(await css('#canvas h1', 'color'), 'rgb(255, 255, 255)', 'text turned light on a dark overlay');
     await p.getByRole('slider', { name: 'Overlay' }).scrollIntoViewIfNeeded(); await shot('31-overlay-50');
     await slide('Overlay transparency', 85); assert.equal(await css('#canvas .bgp i', 'opacity'), '0.15'); await shot('32-overlay-15');
-    await slide('Overlay transparency', 35); await done();
+    // Layers: photo, then overlay, then every element, which the overlay's color and strength leave alone.
+    const layers = () => p.evaluate(() => {
+      const z = (q) => +getComputedStyle(document.querySelector(q)).zIndex, get = (q, k) => getComputedStyle(document.querySelector(q))[k];
+      return { up: z('#canvas .phone') > z('#canvas .bgp'), cell: get('#canvas .cellb', 'backgroundColor'), slot: get('#canvas .slot', 'backgroundColor'), foot: get('#canvas .ft', 'backgroundColor'), ink: get('#canvas .ft', 'color') };
+    });
+    const first = await layers(); assert.ok(first.up); assert.ok(!/\/|rgba/.test(first.cell + first.slot + first.foot), 'elements are solid');
+    await slide('Overlay transparency', 0); await on.getByRole('button', { name: 'Wine', exact: true }).tap(); await p.waitForTimeout(200);
+    assert.deepEqual(await layers(), first, 'a full overlay leaves elements as they were');
+    await on.getByRole('button', { name: 'Black', exact: true }).tap();
+    await slide('Overlay transparency', 35); await done(); await p.evaluate(() => scrollTo(0, 0)); await shot('32b-layers');
 
     // Top right: phone, email, and a links drop-down in a fixed order. Each square can be restyled.
-    const on = p.locator('.sheet.on'), tab = (t) => on.getByRole('button', { name: t, exact: true }).tap();
+    const tab = (t) => on.getByRole('button', { name: t, exact: true }).tap();
     await p.locator('#canvas [data-cell=phone]').tap(); await p.waitForTimeout(500);
     await on.getByLabel('Phone number').fill('555 123 4567');
     await tab('Edit'); assert.deepEqual(await on.locator('.sect').allTextContents(), ['Phone', 'Email', 'Links', 'All three']);
@@ -389,10 +399,18 @@ let page0, errs;
     await on.getByLabel('Link', { exact: true }).fill('https://g.page/r/example/review'); await on.getByLabel('Button text', { exact: true }).fill('Review us');
     await on.getByLabel('Text', { exact: true }).fill('See you soon'); await done();
     assert.equal(await p.locator('#canvas .cta').textContent(), 'Review us'); assert.equal(await p.locator('#canvas .ft').textContent(), 'See you soon');
-    await p.locator('#canvas .foot').tap(); await p.waitForTimeout(500); await shot('61-footer-text'); await done();
+    await p.locator('#canvas .foot').tap(); await p.waitForTimeout(500); await shot('61-footer-text');
+    // Either part can be switched off, and comes back as it was.
+    const sw = (n) => on.getByRole('switch', { name: n }).tap();
+    await sw('Show the footer'); await sw('Show the call to action'); await p.waitForTimeout(200); await shot('61b-off');
+    assert.equal(await p.locator('#canvas .ft, #canvas .cta').count(), 0); assert.equal(await on.getByLabel('Button text', { exact: true }).isVisible(), false); await done();
+    await p.locator('.share').tap(); await p.waitForTimeout(400); { const v = await visitor(await save('HTML')); assert.equal(await v.locator('.ft, .cta').count(), 0); await save('PDF'); } await done();
+    await p.locator('#dock').getByText('Footer').tap(); await p.waitForTimeout(400); await sw('Show the footer'); await sw('Show the call to action'); await done();
+    assert.equal(await p.locator('#canvas .cta').textContent(), 'Review us'); assert.equal(await p.locator('#canvas .ft').textContent(), 'See you soon');
 
     // Events: tap days on the month view, which only the editor has.
     await p.locator('#dock').getByText('Add').tap(); await p.waitForTimeout(300); await shot('62-add');
+    assert.deepEqual(await on.locator('.tiles button').allTextContents(), ['H1 title', 'H2 title', 'Text', 'List', 'Photo', 'Gallery', 'Slideshow', 'Button', 'Accordion', 'Events', 'Menu', 'Divider', 'Icon', 'Chart']);
     assert.equal(await on.locator('.tiles').getByText(/^(Form|Calendar)$/).count(), 0); await on.locator('.txt').tap(); await p.waitForTimeout(300);
     await add('Events');
     await on.getByRole('button', { name: 'Later month' }).tap(); await on.locator('.cal-g').getByText('15', { exact: true }).tap(); await on.getByLabel('Event title').last().fill('Next one');

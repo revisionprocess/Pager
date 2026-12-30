@@ -17,14 +17,14 @@ export const SPACING = { none: 0, small: 8, medium: 16 };
 const T = (name, bg, bg2, fg, accent, font = 'sans', corners = 'soft', spacing = 'small') =>
   ({ name, bg, bg2, fg, accent, font, corners, spacing });
 export const THEMES = [
-  T('Paper', '#ffffff', '', '#1f1f1e', '#1f1f1e'),
-  T('Cream', '#f7f3ea', '', '#33291d', '#b4532a', 'serif'),
-  T('Night', '#111113', '', '#f5f5f7', '#5e9eff'),
-  T('Blush', '#fde8ee', '', '#4a1628', '#c2255c', 'round', 'round'),
-  T('Meadow', '#e6f1e4', '', '#17301c', '#2b7a3d', 'round', 'round'),
-  T('Dusk', '#2b1b52', '#a63a6b', '#ffffff', '#ffd166', 'sans', 'round'),
-  T('Sky', '#cfe6ff', '#f6fbff', '#0c2743', '#0b63ce', 'sans', 'round'),
-  T('2006', '#003399', '#6698cb', '#ffffff', '#ff9933', 'sans', 'square', 'small'),
+  T('Classic', '#ffffff', '', '#1f1f1e', '#1f1f1e'),
+  T('Editorial', '#ffffff', '', '#1c1c1c', '#1d3f66', 'serif', 'square', 'medium'),
+  T('Onyx', '#000000', '', '#ffffff', '#ffffff'),
+  T('Graphite', '#1e1f22', '', '#f2f2f3', '#d6b678', 'serif'),
+  T('Harbor', '#14304d', '', '#f4f8fc', '#f2f6fa'),
+  T('Evergreen', '#1c3a2f', '', '#f3f1e7', '#e3d6b4', 'serif'),
+  T('Clay', '#f1e6dc', '', '#3a261c', '#96472b', 'serif'),
+  T('Mist', '#dfe8f0', '', '#152a3c', '#285a86'),
 ];
 
 // Block types: label, icon, default size, smallest width, starting content.
@@ -303,10 +303,12 @@ export function clean(raw) {
       menu: cleanMenu(Array.isArray(h.menu) ? h.menu.slice(0, 20) : h.menu),
     },
     cta: {
+      on: c.on !== false,
       text: str(c.text ?? CTA_TEXT, 120), url: str(c.url, 2000), icon: c.icon === '' ? '' : hasIcon(c.icon) ? c.icon : 'star',
       bg: paint(c.bg, ['accent', 'card', '']), color: paint(c.color, ['', 'accent']),
     },
     footer: {
+      on: f.on !== false,
       text: str(f.text, 1000), align: one(f.align, ['left', 'center', 'right'], 'center'), line: !!f.line,
       bg: paint(f.bg, ['card', '', 'accent']), color: paint(f.color, ['', 'accent']),
     },
