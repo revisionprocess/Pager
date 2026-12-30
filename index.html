@@ -6,9 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src data: blob:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="version" content="dev">
 <title>Page</title>
-<meta name="description" content="Build a simple mobile website on your phone. Four squares wide, as tall as you like.">
+<meta name="description" content="A lightweight, mobile-first website and digital business card builder for creating, customizing, and sharing your personal or professional online presence.">
 <meta property="og:title" content="Page">
-<meta property="og:description" content="Build a simple mobile website on your phone.">
+<meta property="og:description" content="A lightweight, mobile-first website and digital business card builder for creating, customizing, and sharing your personal or professional online presence.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://revisionprocess.github.io/mobile-grid-website-builder/">
+<meta property="og:image" content="https://revisionprocess.github.io/mobile-grid-website-builder/icons/icon-512.png">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
@@ -16,11 +19,21 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="css/site.css">
 <link rel="stylesheet" href="css/app.css">
+<link rel="modulepreload" href="js/icons.js">
+<link rel="modulepreload" href="js/images.js">
+<link rel="modulepreload" href="js/layout.js">
+<link rel="modulepreload" href="js/model.js">
+<link rel="modulepreload" href="js/pdf.js">
+<link rel="modulepreload" href="js/render.js">
+<link rel="modulepreload" href="js/share.js">
+<link rel="modulepreload" href="js/store.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/version.js">
 </head>
 <body>
 <div id="editor" hidden>
   <header id="top"></header>
-  <div id="canvas"></div>
+  <main id="canvas"></main>
   <nav id="dock" aria-label="Tools"></nav>
 </div>
 <div id="view" hidden></div>

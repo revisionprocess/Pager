@@ -1,0 +1,13 @@
+# System and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local installs, test output and secrets
+node_modules/
+test-results/
+playwright-report/
+*.log
+.env
+.env.*
