@@ -12,6 +12,8 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 - Top left is your logo or profile photo (2 squares wide). Top right is a phone square, an email square and a wide links button, each with its own icon and colors.
 - The **links button** opens a list that is always in this order, leaving out anything empty: location, social media, link A, link B, link C.
 - Every page ends with a **footer**, words only.
+- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, icon, divider (color and thickness).
+- **Style** has 8 looks plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay to keep text readable.
 - Drag the dashed **Page ends here** line up or down to set how long the page is.
 - Every new site starts from the same business card.
 - Sites save by themselves in the browser on that device.
