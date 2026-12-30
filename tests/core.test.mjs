@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
+import { addRowBelow, place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
 import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
-import { endAt, eventsInOrder, googleUrl, chartRows } from '../js/model.js';
+import { nextName, endAt, eventsInOrder, googleUrl, chartRows } from '../js/model.js';
 import { contactList, renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
@@ -117,6 +117,8 @@ test('the call to action is on every site, and shows once it has a safe link', (
   assert.equal(s.cta.text, 'Call to Action');
   const old = (url) => clean({ v: 4, cta: { text: 'Leave us a Google review', url } }).cta.text;
   assert.deepEqual([old(''), old('https://g.page/r/x')], ['Call to Action', 'Leave us a Google review'], 'a button already in use keeps its words');
+  const star = (c, v = 5) => clean({ v, cta: { text: 'Hi', icon: 'star', ...c } }).cta.icon;
+  assert.deepEqual([s.cta.icon, star({}), star({ url: 'a.com' }), star({}, 6)], ['', '', 'star', 'star'], 'no star to begin with; chosen ones stay');
   assert.ok(!renderSite(s).includes('class="cta"'));
   s.cta.url = 'g.page/r/abc/review';
   assert.match(renderSite(s), /<a class="cta"[^>]*href="https:\/\/g\.page\/r\/abc\/review"/);
@@ -195,4 +197,8 @@ test('files from when the app was called Fourby still open', async () => {
     assert.equal(readFile(`<p></p><script type="application/json" id="${app}-data">${site}</script>`).name, 'Mine');
   }
   assert.equal(readFile('{"app":"other","site":{}}'), null);
+});
+test('pages are numbered, and space opens under a block', () => {
+  assert.deepEqual([nextName([]), nextName(['Page 01', 'Mine', 'Page 9']), nextName(['Page 01 copy']), newCard().name], ['Page 01', 'Page 10', 'Page 01', 'Page 01']);
+  assert.deepEqual(addRowBelow([{ id: 'a', y: 0, h: 2 }, { id: 'b', y: 0, h: 1 }, { id: 'c', y: 2, h: 1 }], 'a').map((b) => b.y), [0, 0, 3]);
 });

@@ -274,6 +274,8 @@ export function clean(raw) {
   if (!(s.v >= 3)) s = upgrade3(s);
   if (!(s.v >= 4)) s = upgrade4(s);
   // Release 5 changed the button's starting words; one nobody had set up yet follows along.
+  // Release 6 dropped the button's starting star; one with no link yet follows along.
+  if (!(s.v >= 6) && s.cta?.icon === 'star' && !s.cta.url) s = { ...s, cta: { ...s.cta, icon: '' } };
   if (!(s.v >= 5) && s.cta?.text === 'Leave us a Google review' && !s.cta.url) s = { ...s, cta: { ...s.cta, text: CTA_TEXT } };
   const assets = {};
   for (const [k, v] of Object.entries(s.assets || {})) {
@@ -290,7 +292,7 @@ export function clean(raw) {
   for (const { id: k } of [...blocks]) blocks = place(blocks, k, {}, { tidy: false }); // no overlaps
   for (const k of gone) if (blocks.some((b) => b.id === k)) blocks = remove(blocks, k);
   return {
-    v: 5, id: id(s.id), name: str(s.name, 80) || 'My page', updated: int(s.updated, 0, 1e15, 0),
+    v: 6, id: id(s.id), name: str(s.name, 80) || 'Page 01', updated: int(s.updated, 0, 1e15, 0),
     theme: {
       name: str(t.name, 20), bg: hex(t.bg, p.bg), bg2: hex(t.bg2), fg: hex(t.fg, p.fg), accent: hex(t.accent, p.accent),
       font: one(t.font, Object.keys(FONTS), 'sans'), corners: one(t.corners, Object.keys(CORNERS), 'soft'),
@@ -304,7 +306,7 @@ export function clean(raw) {
     },
     cta: {
       on: c.on !== false,
-      text: str(c.text ?? CTA_TEXT, 120), url: str(c.url, 2000), icon: c.icon === '' ? '' : hasIcon(c.icon) ? c.icon : 'star',
+      text: str(c.text ?? CTA_TEXT, 120), url: str(c.url, 2000), icon: c.icon === '' ? '' : hasIcon(c.icon) ? c.icon : '',
       bg: paint(c.bg, ['accent', 'card', '']), color: paint(c.color, ['', 'accent']),
     },
     footer: {
@@ -331,8 +333,11 @@ export function usedAssets(site) {
 }
 
 /** Every site starts from this card. */
-export const newCard = () => clean({
-  v: 5, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' }, footer: { text: 'The end' },
+/** The next free default name: Page 01, Page 02 and so on. */
+export const nextName = (names) => `Page ${String(Math.max(0, ...names.map((n) => +(/^Page (\d{1,6})$/.exec(n)?.[1] ?? 0))) + 1).padStart(2, '0')}`;
+
+export const newCard = (name = 'Page 01') => clean({
+  v: 6, id: uid(), name, theme: THEMES[0], header: { mode: 'image', shape: 'circle' }, footer: { text: 'The end' },
   blocks: [
     { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
     { type: 'text', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },

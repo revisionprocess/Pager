@@ -63,7 +63,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .tip{padding:16px 24px;text-align:center;font-size:13.5px;color:var(--dim)}
 
 #dock{position:fixed;z-index:60;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:2px;padding:5px;background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);border:1px solid var(--line);border-radius:22px;box-shadow:0 10px 34px rgb(0 0 0/.14)}
-#dock button{min-width:60px;height:52px;padding:0 6px;border-radius:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;letter-spacing:-.005em;font-weight:500}
+#dock button{white-space:nowrap;min-width:60px;height:52px;padding:0 6px;border-radius:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;letter-spacing:-.005em;font-weight:500}
 
 #dock .ok .ic{color:var(--c-green);stroke-width:2.4}
 #dock button:active{background:var(--ui2)}

@@ -82,7 +82,8 @@ export function remove(blocks, id) {
   return collapse(blocks.filter((k) => k.id !== id), b.y, b.y + b.h);
 }
 
-export const addRowAbove = (blocks, id) => {
-  const { y } = blocks.find((b) => b.id === id);
-  return blocks.map((b) => (b.y >= y ? { ...b, y: b.y + 1 } : b));
+/** Open an empty row right under a block. */
+export const addRowBelow = (blocks, id) => {
+  const { y, h } = blocks.find((b) => b.id === id);
+  return blocks.map((b) => (b.y >= y + h ? { ...b, y: b.y + 1 } : b));
 };

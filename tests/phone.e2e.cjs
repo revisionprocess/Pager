@@ -173,7 +173,7 @@ let page0, errs;
   assert.equal(await on.getByText(/link/i).filter({ hasText: 'Copy' }).count(), 0, 'no link export');
   for (const n of ['PDF', 'HTML', 'Save project file']) await on.getByRole('button', { name: n }).tap();
   await p.waitForTimeout(500);
-  assert.deepEqual((await p.evaluate(() => window.sent)).sort(), ['my-card.html text/html true', 'my-card.page application/octet-stream true', 'my-card.pdf application/pdf true']);
+  assert.deepEqual((await p.evaluate(() => window.sent)).sort(), ['page-01.html text/html true', 'page-01.page application/octet-stream true', 'page-01.pdf application/pdf true']);
   await p.evaluate(() => { navigator.canShare = undefined; });
   const saved = await save('HTML'), pdf = await save('PDF'), project = await save('Save project file');
   if (out) fs.copyFileSync(pdf, `${out}/site.pdf`);
@@ -285,7 +285,7 @@ let page0, errs;
     await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
     // New sites are the same card, with no template picker.
     await p.locator('.name').tap(); await p.waitForTimeout(400); await p.getByRole('button', { name: 'New page' }).tap(); await p.waitForTimeout(400);
-    assert.equal(await p.locator('#canvas h1').textContent(), 'Your name'); assert.equal(await p.locator('.sheet.on').count(), 0);
+    assert.equal(await p.locator('#canvas h1').textContent(), 'Your name'); assert.equal(await p.locator('.sheet.on').count(), 0); assert.equal(await p.locator('.name').textContent(), 'Page 02');
     if (out) {
       const wide = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' })).newPage();
       await wide.goto(URL0); await wide.locator('#dock').getByText('Links').click(); await shot('24-desktop', wide);
@@ -396,17 +396,27 @@ let page0, errs;
 
     // Footer: one sheet for the button and the words.
     await p.locator('#dock').getByText('Footer').tap(); await p.waitForTimeout(400); await shot('60-footer');
+    assert.equal(await p.locator('#canvas .cta svg').count(), 0, 'words only to begin with');
+    await on.getByRole('button', { name: 'heart', exact: true }).tap(); assert.equal(await p.locator('#canvas .cta svg').count(), 1);
+    await on.getByRole('button', { name: 'No icon', exact: true }).tap(); assert.equal(await p.locator('#canvas .cta svg').count(), 0);
     await on.getByLabel('Link', { exact: true }).fill('https://g.page/r/example/review'); await on.getByLabel('Button text', { exact: true }).fill('Review us');
     await on.getByLabel('Text', { exact: true }).fill('See you soon'); await done();
     assert.equal(await p.locator('#canvas .cta').textContent(), 'Review us'); assert.equal(await p.locator('#canvas .ft').textContent(), 'See you soon');
     await p.locator('#canvas .foot').tap(); await p.waitForTimeout(500); await shot('61-footer-text');
     // Either part can be switched off, and comes back as it was.
     const sw = (n) => on.getByRole('switch', { name: n }).tap();
-    await sw('Show the footer'); await sw('Show the call to action'); await p.waitForTimeout(200); await shot('61b-off');
+    await sw('Show the footer text'); await sw('Show the call to action'); await p.waitForTimeout(200); await shot('61b-off');
     assert.equal(await p.locator('#canvas .ft, #canvas .cta').count(), 0); assert.equal(await on.getByLabel('Button text', { exact: true }).isVisible(), false); await done();
     await p.locator('.share').tap(); await p.waitForTimeout(400); { const v = await visitor(await save('HTML')); assert.equal(await v.locator('.ft, .cta').count(), 0); await save('PDF'); } await done();
-    await p.locator('#dock').getByText('Footer').tap(); await p.waitForTimeout(400); await sw('Show the footer'); await sw('Show the call to action'); await done();
+    await p.locator('#dock').getByText('Footer').tap(); await p.waitForTimeout(400); await sw('Show the footer text'); await sw('Show the call to action'); await done();
     assert.equal(await p.locator('#canvas .cta').textContent(), 'Review us'); assert.equal(await p.locator('#canvas .ft').textContent(), 'See you soon');
+
+    // Space opens under the picked block, even the last one on the page.
+    const top = (q) => p.locator(q).first().evaluate((e) => Math.round(+getComputedStyle(e.closest('.b')).getPropertyValue('--y'))), rowsNow = () => p.locator('#canvas .grid').evaluate((e) => +e.style.getPropertyValue('--rows'));
+    const [y1, y2, r1] = [await top('#canvas h1'), await top('#canvas .slot'), await rowsNow()];
+    await p.locator('#canvas h1').tap(); await p.waitForTimeout(300); await shot('61c-space'); await p.locator('#dock').getByText('Space below').tap(); await p.waitForTimeout(300);
+    assert.deepEqual([await top('#canvas h1'), await top('#canvas .slot'), await rowsNow()], [y1, y2 + 1, r1 + 1]);
+    await p.getByRole('button', { name: 'Undo' }).tap(); await p.locator('#dock').getByText('Done').tap().catch(() => {}); await p.waitForTimeout(200); assert.equal(await rowsNow(), r1);
 
     // Events: tap days on the month view, which only the editor has.
     await p.locator('#dock').getByText('Add').tap(); await p.waitForTimeout(300); await shot('62-add');

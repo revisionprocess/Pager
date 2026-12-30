@@ -1,7 +1,7 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
-import { hit, place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
-import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { hit, place, insert, remove, setHeight, addRowBelow, rows, COLS } from './layout.js';
+import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, nextName, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
 import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
 import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
 import { pick, importFile } from './images.js';
@@ -139,7 +139,7 @@ function chrome() {
   $('#dock').replaceChildren(...(sel ? [
     block().type === 'slot' ? btn('plus', 'Add', () => editSheet(), 'main') : btn('pencil', 'Edit', () => editSheet(), 'main'),
     btn('copy', 'Copy', duplicate),
-    btn('arrow-up-to-line', 'Space', () => change(() => { site.blocks = addRowAbove(site.blocks, sel); })),
+    btn('arrow-down-to-line', 'Space below', () => change(() => { const end = pageRows(site) + 1; site.blocks = addRowBelow(site.blocks, sel); site.end = end; })),
     btn('trash-2', 'Delete', removeSel, 'red'),
     btn('check', 'Done', () => select(null), 'ok'),
   ] : [
@@ -641,24 +641,22 @@ function footerSheet(atText = false) {
   select(null);
   const f = site.footer, c = site.cta;
   const set = (part, k) => (v) => change(() => { site[part] = { ...site[part], [k]: v }; }, `${part}.${k}`);
-  const words = section('Footer');
-  /** A switch, with everything about that part folded away while it is off. */
-  const part = (k, label, ...kids) => {
-    const box = h('div', { className: 'part', hidden: !site[k].on }, kids);
-    return [toggle(label, site[k].on, (v) => { set(k, 'on')(v); box.hidden = !v; }), box];
-  };
+  const words = section('Footer text');
+  const parts = {};
+  /** Both switches sit together at the top; whatever is off folds away below. */
+  const onOff = (k, label) => toggle(label, site[k].on, (v) => { set(k, 'on')(v); parts[k].hidden = !v; });
+  const part = (k, ...kids) => (parts[k] = h('div', { className: 'part', hidden: !site[k].on }, kids));
   sheet({
     title: 'Footer', tone: 'green', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      section('Call to action'),
-      ...part('cta', 'Show the call to action',
+      h('div', { className: 'grp', style: 'gap:14px' }, onOff('cta', 'Show the call to action'), onOff('footer', 'Show the footer text')),
+      part('cta', section('Call to action'),
       field('Button text', c.text, set('cta', 'text'), { placeholder: CTA_TEXT }),
       linkField(c.url, set('cta', 'url')),
       h('div', { className: 'note' }, 'For Google reviews: in your Google Business Profile, choose to ask for reviews, copy the link it gives you, and paste it here. Any other link, email or phone number works too.'),
       fillSwatches('Button color', c.bg, set('cta', 'bg')),
       inkSwatches('Button text color', c.color, set('cta', 'color')),
       iconPicker('Button icon', c.icon, set('cta', 'icon'), true)),
-      words,
-      ...part('footer', 'Show the footer',
+      part('footer', words,
       field('Text', f.text, set('footer', 'text'), { area: true, placeholder: 'The end', hint: 'Words only. Left empty, it says The end.' }),
       seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('footer', 'align')),
       toggle('Line above', f.line, set('footer', 'line')),
@@ -744,6 +742,7 @@ async function sitesSheet() {
   select(null);
   if (saveT) await flush();
   let list = [];
+  const fallback = site.name; // a name can't be left empty
   try { list = (await store.all()).sort((a, b) => b.updated - a.updated); } catch { /* shown as empty */ }
   const row = (s) => h('div', { className: `item${s.id === site.id ? ' now' : ''}` },
     h('button', { type: 'button', onclick: () => { closeSheet(); if (s.id !== site.id) open(s); } }, ic('file-text'), h('span', { style: 'min-width:0' }, h('b', {}, s.name), h('small', {}, new Date(s.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })))),
@@ -756,9 +755,9 @@ async function sitesSheet() {
     }));
   sheet({
     title: 'My pages', body: h('div', { style: 'display:contents' },
-      field('Name of this page', site.name, (v) => change(() => { site.name = v || 'My page'; }, 'name'), { maxLength: 80 }),
+      field('Name of this page', site.name, (v) => change(() => { site.name = v.trim() || fallback; }, 'name'), { maxLength: 80 }),
       h('div', { className: 'items' }, list.map(row)),
-      h('button', { type: 'button', className: 'big', onclick: async () => { closeSheet(); await open(newCard()); save(); } }, ic('plus'), 'New page'),
+      h('button', { type: 'button', className: 'big', onclick: async () => { closeSheet(); await open(newCard(nextName([site.name, ...list.map((s) => s.name)]))); save(); } }, ic('plus'), 'New page'),
       h('button', { type: 'button', className: 'line', onclick: openFile }, ic('upload'), 'Open a project'),
       h('div', { className: 'note' }, 'Pages are kept in this browser, on this device only.', h('br'), `Version ${VERSION}`)),
   });
@@ -853,7 +852,7 @@ async function visit(code) {
     $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(lastColour(s.theme))}` }, h('a', { href: location.pathname }, 'Made with Page')));
   } catch {
     $('#view').hidden = false;
-    $('#view').append(h('div', { className: 'lost' }, h('h1', {}, "This link didn't open"), h('p', {}, window.DecompressionStream ? 'Part of it may have been cut off when it was sent. Ask for it again, or for the site as a file.' : 'This browser is too old to open it. Update it, or ask for the site as a file.'), h('a', { href: location.pathname }, 'Build your own site')));
+    $('#view').append(h('div', { className: 'lost' }, h('h1', {}, "This link didn't open"), h('p', {}, window.DecompressionStream ? 'Part of it may have been cut off when it was sent. Ask for it again, or for the page as a file.' : 'This browser is too old to open it. Update it, or ask for the page as a file.'), h('a', { href: location.pathname }, 'Build your own with Page')));
   }
 }
 
@@ -873,6 +872,9 @@ async function start() {
   $('#editor').hidden = false;
   let mine;
   try {
+    // Pages still wearing the old default name are numbered, oldest first.
+    const all = (await store.all()).sort((a, b) => a.updated - b.updated), names = all.map((s) => s.name);
+    for (const s of all) if (!(s.v >= 6) && s.name === 'My card') { const name = nextName(names); names.push(name); await store.put({ ...s, name }); }
     mine = await store.get(localStorage.getItem('fourby:last') || '') || (await store.all()).sort((a, b) => b.updated - a.updated)[0];
     navigator.storage?.persist?.().catch(() => {});
   } catch { /* storage blocked: still usable, save() warns */ }
