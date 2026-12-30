@@ -46,7 +46,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .slot:has(span) .ic{width:38px;height:38px}
 .slot span{font-size:14px}
 #canvas .b.sel{z-index:5}
-#canvas .b.hold{transform:scale(.95);transition:transform 1.2s linear}
+#canvas .b.hold{transform:scale(.95);transition:transform .5s linear}
 #canvas .b.sel::after{content:"";position:absolute;inset:calc(var(--gap)/2 - 3px);border:2px solid var(--blue);border-radius:calc(var(--rad) + 3px);pointer-events:none}
 .rz{position:absolute;right:-14px;bottom:-14px;width:44px;height:44px;display:grid;place-items:center;cursor:nwse-resize;touch-action:none;z-index:6}
 .rz::after{content:"";width:18px;height:18px;border-radius:50%;background:#fff;border:2.5px solid var(--blue);box-shadow:0 1px 4px rgb(0 0 0/.3)}

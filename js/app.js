@@ -1,7 +1,7 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
 import { hit, place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
-import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
 import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
 import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
 import { pick, importFile } from './images.js';
@@ -118,7 +118,7 @@ function draw(blocks = site.blocks) {
   }
   old.forEach((el) => el.remove());
   // While a block is in hand there is always a free row below to drop it in.
-  const n = Math.max(rows(blocks), site.end, g?.mode ? rows(g.now) + 1 : 1);
+  const n = Math.max(rows(blocks), site.end, g?.mode ? rows(g.now) + 1 : 0);
   grid.style.setProperty('--rows', n);
   const bar = $('.endbar', page);
   bar.setAttribute('aria-valuenow', n);
@@ -190,8 +190,8 @@ const refit = (key) => site.blocks.filter((b) => 'auto' in b).forEach((b) => {
 /* ---------- where the page ends ---------- */
 function endbar(bar) {
   let d = null;
-  const set = (n) => change(() => { site.end = Math.max(rows(site.blocks), 1, n); }, 'end');
-  const track = () => set(d.n + Math.round((d.y - d.y0 + scrollY - d.sy) / cell()));
+  const set = (n, from = site.blocks) => change(() => { Object.assign(site, endAt(from, n)); }, 'end');
+  const track = () => set(d.n + Math.round((d.y - d.y0 + scrollY - d.sy) / cell()), d.blocks); // dragging back down brings plus signs back
   const roll = () => {
     if (!d) return;
     const dy = d.y - d.y0, v = d.y > innerHeight - 110 && dy > 10 ? 6 : d.y < 110 && dy < -10 ? -6 : 0;
@@ -201,7 +201,7 @@ function endbar(bar) {
   bar.addEventListener('pointerdown', (e) => {
     if (sel) select(null);
     lastKey = null;
-    d = { n: Math.max(pageRows(site), 1), y0: e.clientY, y: e.clientY, sy: scrollY };
+    d = { n: pageRows(site), blocks: site.blocks, y0: e.clientY, y: e.clientY, sy: scrollY };
     bar.setPointerCapture(e.pointerId);
     // Hold the scroll height: a page that shrinks mid-drag would slide out from under the finger.
     $('#canvas').style.minHeight = `${$('#canvas').offsetHeight}px`;
@@ -216,7 +216,7 @@ function endbar(bar) {
 }
 
 /* ---------- touch ---------- */
-const HOLD = 1500; // how long to press before a block lifts, so scrolling never drags one by accident
+const HOLD = 750; // how long to press before a block lifts, so scrolling never drags one by accident
 let g = null; // the gesture in progress
 let tapped = null; // handled on click, so the same tap can't also hit a sheet it opens
 function down(e) {
@@ -229,7 +229,7 @@ function down(e) {
   };
   if (el && !g.resize) {
     g.timer = setTimeout(() => lift(), HOLD);
-    g.cue = setTimeout(() => el.classList.add('hold'), 250); // it sinks a little while you wait
+    g.cue = setTimeout(() => el.classList.add('hold'), 200); // it sinks a little while you wait
   }
   addEventListener('pointermove', move);
   addEventListener('pointerup', up);
@@ -594,24 +594,25 @@ function contactSheet(tab = contactTab) {
       input('url', 'address', 'Website address', { inputMode: 'url', ...plain, onblur: (e) => { note.textContent = linkCheck(e.target.value); } }), note);
   };
   const setLook = (k, p) => (v) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, looks: { ...now.looks, [k]: { ...now.looks[k], [p]: v } } } }; }, `look.${k}.${p}`);
-  const look = (k) => {
-    const m = site.header.menu, l = m.looks[k];
+  const looks = () => {
+    const m = site.header.menu;
     return [
-      section(k === 'links' ? 'Links button' : 'Button'),
-      fillSwatches('Square color', l.bg, setLook(k, 'bg')),
-      inkSwatches('Icon color', l.color, setLook(k, 'color')),
-      seg('Shape of all three', [['theme', 'Match style'], ['circle', 'Round'], ['square', 'Square']], m.shape, set('shape')),
-      k === 'links' && iconPicker('Icon', l.icon, setLook(k, 'icon'), false, [...new Set([...MENU_ICONS, ...PICKABLE])])];
+      ...[['phone', 'Phone'], ['email', 'Email'], ['links', 'Links']].flatMap(([k, name]) => [
+        section(name),
+        !m.looks[k].on && h('div', { className: 'note' }, `Switched off. Turn it on in the ${name} tab.`),
+        fillSwatches(`${name} background`, m.looks[k].bg, setLook(k, 'bg')),
+        inkSwatches(`${name} icon color`, m.looks[k].color, setLook(k, 'color')),
+        k === 'links' && iconPicker('Links icon', m.looks.links.icon, setLook('links', 'icon'), false, [...new Set([...MENU_ICONS, ...PICKABLE])])]),
+      section('All three'),
+      seg('Shape', [['theme', 'Match style'], ['circle', 'Round'], ['square', 'Square']], m.shape, set('shape'))];
   };
   const tabs = [
     ['phone', 'Phone', () => [
       toggle('Show the phone button', site.header.menu.looks.phone.on, setLook('phone', 'on')),
-      field('Phone number', site.header.menu.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', hint: 'Tapping the square starts a call. Left empty, visitors do not see it.', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') }),
-      ...look('phone')]],
+      field('Phone number', site.header.menu.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', hint: 'Tapping the square starts a call. Left empty, visitors do not see it.', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') })]],
     ['email', 'Email', () => [
       toggle('Show the email button', site.header.menu.looks.email.on, setLook('email', 'on')),
-      field('Email address', site.header.menu.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', hint: 'Tapping the square starts an email. Left empty, visitors do not see it.', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') }),
-      ...look('email')]],
+      field('Email address', site.header.menu.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', hint: 'Tapping the square starts an email. Left empty, visitors do not see it.', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') })]],
     ['links', 'Links', () => {
       const m = site.header.menu;
       return [
@@ -623,8 +624,8 @@ function contactSheet(tab = contactTab) {
         section('Links'),
         ...m.links.map(linkRow)];
     }],
-    ['button', 'Button', () => look('links')]];
-  const showMenu = () => { menuShown = contactTab === 'links' || contactTab === 'button'; draw(); };
+    ['edit', 'Edit', looks]];
+  const showMenu = () => { menuShown = contactTab === 'links'; draw(); };
   sheet({
     title: 'Links', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); },
     body: tabbed('Links parts', tabs, contactTab, (k) => { contactTab = k; lastKey = null; showMenu(); }),
@@ -660,41 +661,62 @@ function footerSheet(atText = false) {
 
 /** Keep text and buttons visible when what's behind them changes from light to dark. */
 function legible(t) {
-  const back = backing(t), ink = inkOn(back);
-  return { ...t, fg: contrast(t.fg, back) < 3 ? ink : t.fg, accent: contrast(t.accent, back) < 1.5 ? ink : t.accent };
+  const back = backing(t), behind = !t.photo && t.bg2 ? [back, t.bg2] : [back];
+  const worst = (c) => Math.min(...behind.map((k) => contrast(c, k)));
+  const fg = worst(t.fg) >= 4.5 ? t.fg : [t.fg, '#ffffff', '#1f1f1e'].reduce((a, b) => (worst(b) > worst(a) ? b : a));
+  return { ...t, fg, accent: contrast(t.accent, back) < 1.5 ? inkOn(back) : t.accent };
+}
+
+/** Pieces given their own black or white ink swap it when the page behind them would swallow it. */
+function recolor(from, t) {
+  const back = backing(t), ink = inkOn(back) === '#ffffff' ? '#ffffff' : '#1f1f1e';
+  const fix = (o) => ((o.bg === '' || o.bg === 'card') && /^#(ffffff|1f1f1e|000000)$/.test(o.color) && contrast(o.color, back) < 1.6 ? { ...o, color: ink } : o);
+  const { menu } = from.header;
+  return {
+    blocks: from.blocks.map(fix), cta: fix(from.cta), footer: fix(from.footer),
+    header: { ...from.header, menu: { ...menu, looks: Object.fromEntries(Object.entries(menu.looks).map(([k, l]) => [k, fix(l)])) } },
+  };
 }
 
 let styleTab = 'looks';
 function styleSheet() {
   select(null);
   const put = (patch, key) => change(() => { site.theme = { ...site.theme, ...patch }; }, key);
+  /** Change what is behind everything, and keep the rest readable on it. */
+  const back = (patch, key, from = site) => change(() => {
+    let t = legible({ ...site.theme, fg: from.theme.fg, accent: from.theme.accent, ...patch });
+    if ('bg' in patch && t.bg2 && contrast(t.fg, t.bg2) < 2.5) t = legible({ ...t, bg2: '' }); // a fade that no text could be read on
+    Object.assign(site, recolor(from, t), { theme: t });
+  }, key);
   const set = (k) => (v) => { put({ [k]: v }, `theme.${k}`); if (k === 'font') refit('theme.font'); };
   const photo = async () => {
     const [p] = await addPhotos(false);
     if (!p) return;
     const now = site.theme;
-    put(legible({ ...now, photo: p.k, ...(now.photo ? {} : { tint: now.tint || '#000000', dim: now.dim || 50 }) }));
+    back({ photo: p.k, ...(now.photo ? {} : { tint: now.tint || '#000000', dim: now.dim || 50 }) });
     styleSheet();
   };
   const looks = () => [
     h('div', { className: 'themes' }, THEMES.map((p) => h('button', {
       type: 'button', style: `background:${p.bg2 ? `linear-gradient(${p.bg},${p.bg2})` : p.bg};color:${p.fg};font-family:${FONTS[p.font][1].replace(/"/g, "'")}`,
-      onclick: () => { const { photo: keep, tint, dim } = site.theme; put(legible({ ...p, photo: keep, tint, dim })); refit(); },
+      onclick: () => { const { photo: keep, tint, dim } = site.theme; back({ ...p, photo: keep, tint, dim }); refit(); },
     }, h('b', {}, 'Aa'), h('i', { style: `background:${p.accent}` }), p.name))),
     seg('Font', Object.entries(FONTS).map(([k, [n]]) => [k, n]), site.theme.font, set('font')),
     seg('Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']], site.theme.corners, set('corners')),
     seg('Space between squares', [['none', 'None'], ['small', 'Small'], ['medium', 'Medium']], site.theme.spacing, set('spacing'))];
   const backs = () => {
-    const now = site.theme, has = !!now.photo;
+    // Colors are worked out from how things were on arrival, so sliding through shades loses nothing.
+    const now = site.theme, was = { ...site }, has = !!now.photo;
     const over = h('div', { className: `grp${has ? '' : ' off'}`, inert: !has, style: 'gap:18px' },
       slider('Overlay transparency', 100 - now.dim, 0, 100, '%', (v) => put({ dim: 100 - v, tint: site.theme.tint || '#000000' }, 'theme.dim'), has ? 'Slide right to see more of the photo, left to make text easier to read.' : 'Choose a photo first, then fade a color over it here.'),
-      swatches('Overlay color', [['#000000', 'Black', '#000000'], ['#ffffff', 'White', '#ffffff'], ['#0c2743', 'Navy', '#0c2743'], ['#4a1628', 'Wine', '#4a1628']], now.tint || '#000000', (v) => put(legible({ ...site.theme, tint: v }), 'theme.tint')));
+      swatches('Overlay color', [['#000000', 'Black', '#000000'], ['#ffffff', 'White', '#ffffff'], ['#0c2743', 'Navy', '#0c2743'], ['#4a1628', 'Wine', '#4a1628']], now.tint || '#000000', (v) => back({ tint: v }, 'theme.tint', was)));
     return [
       h('button', { type: 'button', className: has ? 'line' : 'big', onclick: photo }, ic('image'), has ? 'Replace photo' : 'Choose background photo'),
       over,
-      has && h('button', { type: 'button', className: 'line', onclick: () => { put(legible({ ...site.theme, photo: '' })); styleSheet(); } }, 'Remove photo'),
-      !has && swatches('Background color', THEMES.slice(0, 5).map((p) => [p.bg, p.name, p.bg]), now.bg, set('bg')),
-      !has && swatches('Fade to', [['', 'No fade', '']], now.bg2, set('bg2'))];
+      has && h('button', { type: 'button', className: 'line', onclick: () => { back({ photo: '' }); styleSheet(); } }, 'Remove photo'),
+      !has && swatches('Background color', [['#ffffff', 'White', '#ffffff'], ['#000000', 'Black', '#000000'], ...THEMES.slice(1, 5).map((p) => [p.bg, p.name, p.bg])], now.bg, (v) => back({ bg: v }, 'theme.bg', was)),
+      !has && h('div', { className: 'note' }, 'Text, icons and buttons switch between dark and light to stay readable.'),
+      !has && swatches('Fade to', [['', 'No fade', '']], now.bg2, (v) => back({ bg2: v }, 'theme.bg2', was))];
   };
   const colors = () => [
     swatches('Text', [['#1f1f1e', 'Black', '#1f1f1e'], ['#ffffff', 'White', '#ffffff']], site.theme.fg, set('fg')),

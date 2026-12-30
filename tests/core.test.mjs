@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
 import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
-import { eventsInOrder, googleUrl, chartRows } from '../js/model.js';
+import { endAt, eventsInOrder, googleUrl, chartRows } from '../js/model.js';
 import { contactList, renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
@@ -114,7 +114,9 @@ test('an untouched card from release 2 becomes the new one, and a filled one is 
 });
 test('the call to action is on every site, and shows once it has a safe link', () => {
   const s = newCard();
-  assert.equal(s.cta.text, 'Leave us a Google review');
+  assert.equal(s.cta.text, 'Call to Action');
+  const old = (url) => clean({ v: 4, cta: { text: 'Leave us a Google review', url } }).cta.text;
+  assert.deepEqual([old(''), old('https://g.page/r/x')], ['Call to Action', 'Leave us a Google review'], 'a button already in use keeps its words');
   assert.ok(!renderSite(s).includes('class="cta"'));
   s.cta.url = 'g.page/r/abc/review';
   assert.match(renderSite(s), /<a class="cta"[^>]*href="https:\/\/g\.page\/r\/abc\/review"/);
@@ -176,4 +178,11 @@ test('phone and email can be switched off', () => {
   const s = clean({ header: { menu: { phone: '5551234', email: 'a@b.co', looks: { phone: { on: false } } } } });
   const html = renderSite(s);
   assert.ok(!html.includes('tel:') && html.includes('mailto:a@b.co'));
+});
+test('the page can end right under its last content, clearing plus signs below', () => {
+  const { blocks } = newCard(), text = blocks.filter((b) => b.type === 'text'), last = Math.max(...text.map((b) => b.y + b.h));
+  assert.deepEqual([endAt(blocks, 0).end, endAt(blocks, 0).blocks.length], [last, text.length]);
+  assert.equal(endAt(blocks, last + 1).blocks.length, text.length + 4, 'the small plus signs still fit');
+  assert.equal(endAt(blocks, 9).blocks.length, blocks.length);
+  assert.equal(endAt(blocks.filter((b) => b.type === 'slot'), 0).end, 0);
 });

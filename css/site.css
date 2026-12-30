@@ -167,7 +167,7 @@ a.btn:active,a.ico:active{opacity:.7}
 .hr-dots i{width:calc((var(--k) + 3) * var(--u));height:calc((var(--k) + 3) * var(--u));border-radius:50%;background:var(--fg)}
 .filled>.hr{padding:0 calc(14 * var(--u))}
 
-.foot{margin:auto 0 calc(var(--edge) + var(--gap) / 2);padding:calc(var(--gap) / 2) calc(var(--gap) / 2) 0}
+.foot{margin:0 0 calc(var(--edge) + var(--gap) / 2);padding:calc(var(--gap) / 2) calc(var(--gap) / 2) 0}
 .ft{display:flex;flex-direction:column;justify-content:center;min-height:calc(var(--cell) - var(--gap));padding:calc(14 * var(--u));border-radius:var(--rad);font-size:calc(14 * var(--u));position:relative}
 .ft p{white-space:pre-wrap;overflow-wrap:anywhere}
 .ft-line::before{content:"";position:absolute;top:0;left:0;right:0;border-top:1px solid var(--fg);opacity:.3}

@@ -106,17 +106,17 @@ let page0, errs;
   await ico.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); // clear of the top bar
   await p.waitForTimeout(200);
   const from = await mid(ico), was = await pos(idSel);
-  // A block only lifts after a second and a half, whether or not it was already selected.
+  // A block only lifts after three quarters of a second, whether or not it was already selected.
   for (const picked of [false, true]) {
     if (picked) await p.locator(idSel).tap();
-    await drag(from, [from[0] + c, from[1]], 1100); await p.waitForTimeout(300);
+    await drag(from, [from[0] + c, from[1]], 450); await p.waitForTimeout(300);
     assert.deepEqual(await pos(idSel), was, 'a shorter hold moves nothing');
   }
   await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200);
   { const at = await mid(p.locator(idSel)); if (at[1] < 560) { await drag(at, [at[0], at[1] - 200]); await p.waitForTimeout(300); assert.ok(await p.evaluate(() => scrollY) > 50, 'swiping a selected block scrolls'); } }
   await p.locator('#dock').getByText('Done').tap(); await ico.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(600);
   from.splice(0, 2, ...await mid(p.locator(idSel)));
-  await touch('touchStart', ...from); await p.waitForTimeout(1000); await shot('05a-holding'); await p.waitForTimeout(750);
+  await touch('touchStart', ...from); await p.waitForTimeout(850);
   for (let i = 1; i <= 6; i++) { await touch('touchMove', from[0] + (c * i) / 6, from[1] + (c * i) / 6); await p.waitForTimeout(20); }
   await shot('05-dragging');
   await touch('touchEnd'); await p.waitForTimeout(300);
@@ -215,12 +215,17 @@ let page0, errs;
     const c = await p.evaluate(() => document.querySelector('.grid').clientWidth / 4);
     assert.equal(await n(), 5, 'no spare rows at the bottom');
     assert.match(await p.locator('#canvas .foot').textContent(), /The end/, 'every site has a footer');
-    assert.match(await p.locator('#canvas .ctaw').textContent(), /Google review/, 'and a call to action');
+    assert.match(await p.locator('#canvas .ctaw').textContent(), /Call to Action/, 'and a call to action');
     assert.deepEqual(await p.locator('.act button').evaluateAll((l) => l.map((e) => e.dataset.cell)), ['phone', 'email', 'links']);
     const pull = async (by) => { await p.locator('.endbar').evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(150); const [x, y] = await mid(p.locator('.endbar')); await drag([x, y], [x, y + by * c]); };
     await pull(2); assert.equal(await n(), 7, 'dragged longer'); await shot('20-longer');
     await pull(-1); assert.equal(await n(), 6);
-    await pull(-3); assert.equal(await n(), 5, 'stops at the last block'); await shot('21-end');
+    await pull(-6); assert.equal(await n(), 2, 'goes up to the last thing on the page'); await shot('21-end'); assert.equal(await p.locator('.b:has(.slot)').count(), 0);
+    await p.waitForTimeout(1000); // after a flick this fast, the browser ignores the next tap for a moment
+    await publish(); { const v = await visitor(await save('HTML')); const [g, f] = [await v.locator('.grid').boundingBox(), await v.locator('.ft').boundingBox()]; assert.ok(f.y - g.y - g.height < 12, 'footer follows the content'); await shot('21b-short', v); }
+    await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
+    await p.getByRole('button', { name: 'Undo' }).tap(); await p.waitForTimeout(300); assert.equal(await n(), 6); assert.equal(await p.locator('.b:has(.slot)').count(), 6, 'undo brings the plus signs back');
+    await pull(-1); assert.equal(await n(), 5);
     await p.getByRole('button', { name: 'Undo' }).tap(); assert.equal(await n(), 6, 'one drag is one undo');
     // Tapping an empty square adds there.
     const gr = await p.locator('.grid').boundingBox();
@@ -231,7 +236,7 @@ let page0, errs;
     // Unfinished bits are pointed out, and visitors get no holes.
     await publish(); await shot('22-publish');
     const warn = await p.locator('.warn').textContent();
-    for (const t of ['sample text', '6 plus squares', 'phone button', 'email button', 'links button', 'Google review']) assert.ok(warn.includes(t), t);
+    for (const t of ['sample text', '6 plus squares', 'phone button', 'email button', 'links button', 'Call to Action']) assert.ok(warn.includes(t), t);
     const v = await visitor(await save('HTML'));
     assert.ok((await v.locator('.grid').boundingBox()).height < c * 3.4, 'empty squares leave no gap');
     assert.equal(await v.locator('.ft').textContent(), 'The end'); assert.equal(await v.locator('.act, .cta').count(), 0); await shot('23-visitor', v);
@@ -322,16 +327,17 @@ let page0, errs;
     const on = p.locator('.sheet.on'), tab = (t) => on.getByRole('button', { name: t, exact: true }).tap();
     await p.locator('#canvas [data-cell=phone]').tap(); await p.waitForTimeout(500);
     await on.getByLabel('Phone number').fill('555 123 4567');
-    await on.getByLabel('Square color: custom color').fill('#ffd166');
+    await tab('Edit'); assert.deepEqual(await on.locator('.sect').allTextContents(), ['Phone', 'Email', 'Links', 'All three']);
+    await on.getByLabel('Phone background: custom color').fill('#ffd166');
     assert.equal(await css('#canvas [data-cell=phone]', 'backgroundColor'), 'rgb(255, 209, 102)');
     await shot('33-phone');
     await tab('Email'); await on.getByLabel('Email address').fill('maya@example.com');
-    assert.equal(await on.locator('.icons').count(), 0, 'phone and email keep their own icons');
+    assert.equal(await on.locator('.sw, .icons').count(), 0, 'colors and icons live under Edit');
     await tab('Links');
     assert.deepEqual(await on.locator('.lab').allTextContents(), ['Location', 'Instagram', 'Facebook', 'TikTok', 'YouTube', 'X (Twitter)', 'LinkedIn', 'Link A', 'Link B', 'Link C']);
     for (const [k, v] of [['Location', '12 Main St, Portland'], ['Instagram', '@maya'], ['YouTube', 'maya'], ['Link B name', 'My shop'], ['Link B address', 'shop.example.com']]) await p.getByLabel(k, { exact: true }).fill(v);
     await on.locator('.sh-body').evaluate((e) => e.scrollTo(0, 0)); await shot('34-links');
-    await tab('Button'); await on.getByRole('button', { name: 'globe', exact: true }).tap(); await done();
+    await tab('Edit'); await on.getByRole('button', { name: 'globe', exact: true }).tap(); await done();
     assert.ok(await p.locator('#canvas .menu').isHidden(), 'drop-down closes with the sheet'); await shot('34b-top');
 
     // Footer
@@ -421,6 +427,16 @@ let page0, errs;
       if (out) await v.screenshot({ path: `${out}/66-visitor-blocks.png`, fullPage: true });
     }
     await done();
+    // A black background turns text and elements light, and white brings them back.
+    const ink = () => p.evaluate(() => ['#canvas h1', '#canvas .cta', '#canvas .ch strong', '#canvas .cellb', '#canvas .ico'].map((q) => getComputedStyle(document.querySelector(q)).color));
+    await add('Icon'); await on.getByRole('button', { name: 'Black', exact: true }).tap(); await finish();
+    await p.locator('#dock').getByText('Style').tap(); await p.waitForTimeout(300); await on.locator('.seg').first().getByText('Background').tap();
+    const start = await ink(), bg = (n) => on.getByRole('group', { name: 'Background color' }).getByRole('button', { name: n, exact: true }).tap();
+    await bg('Black'); await p.waitForTimeout(200);
+    const [h1, cta, ...rest] = await ink(); assert.deepEqual([h1, ...rest], Array(4).fill('rgb(255, 255, 255)')); assert.notEqual(cta, 'rgb(255, 255, 255)', 'the button is white now, so its words are dark');
+    await done(); await p.evaluate(() => scrollTo(0, 0)); await shot('68-black');
+    await p.locator('#dock').getByText('Style').tap(); await p.waitForTimeout(300); await bg('White'); await p.waitForTimeout(200);
+    assert.ok((await ink()).filter((k) => k === 'rgb(255, 255, 255)').length === 1 && start.length === 5, 'and back to dark'); await bg('Black'); await on.locator('.seg').first().getByText('Looks').tap(); await done();
     // Dark look, then Preview.
     await p.locator('#dock').getByText('Style').tap(); await p.waitForTimeout(300); await on.locator('.themes button').nth(1).tap(); await done();
     await p.locator('#dock').getByText('Preview').tap(); await p.waitForTimeout(400); await p.locator('#view').getByText('Open house').tap(); if (out) await p.screenshot({ path: `${out}/67-preview.png`, fullPage: true });

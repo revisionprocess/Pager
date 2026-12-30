@@ -144,7 +144,7 @@ const blank = (b) => b.type === 'slot' || (b.type === 'image' && !b.src) || (b.i
   || (b.type === 'calendar' && !eventsInOrder(b).length && !cleanUrl(b.url) && !googleUrl(b.gcal))
   || (b.type === 'chart' && !chartRows(b).length);
 
-export const CTA_TEXT = 'Leave us a Google review';
+export const CTA_TEXT = 'Call to Action';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
@@ -252,6 +252,12 @@ const plusSigns = (y) => [
 ];
 
 /** Rows on the page: at least enough for the content, more if it was dragged longer. */
+/** Set where the page ends: as high as the last thing on it. Plus signs left below are cleared away. */
+export function endAt(blocks, n) {
+  const kept = blocks.filter((b) => b.type !== 'slot' || b.y + b.h <= n);
+  return { blocks: kept, end: Math.max(rows(kept), 0, n) };
+}
+
 export const pageRows = (site) => Math.max(rows(site.blocks), site.end);
 
 /** What visitors get: squares that were never filled leave no hole behind. */
@@ -267,6 +273,8 @@ export function clean(raw) {
   if (!(s.v >= 2)) s = upgrade(s);
   if (!(s.v >= 3)) s = upgrade3(s);
   if (!(s.v >= 4)) s = upgrade4(s);
+  // Release 5 changed the button's starting words; one nobody had set up yet follows along.
+  if (!(s.v >= 5) && s.cta?.text === 'Leave us a Google review' && !s.cta.url) s = { ...s, cta: { ...s.cta, text: CTA_TEXT } };
   const assets = {};
   for (const [k, v] of Object.entries(s.assets || {})) {
     if (/^[\w-]{1,24}$/.test(k) && k !== '__proto__' && typeof v === 'string' && DATA.test(v)) assets[k] = v;
@@ -282,7 +290,7 @@ export function clean(raw) {
   for (const { id: k } of [...blocks]) blocks = place(blocks, k, {}, { tidy: false }); // no overlaps
   for (const k of gone) if (blocks.some((b) => b.id === k)) blocks = remove(blocks, k);
   return {
-    v: 4, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
+    v: 5, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
     theme: {
       name: str(t.name, 20), bg: hex(t.bg, p.bg), bg2: hex(t.bg2), fg: hex(t.fg, p.fg), accent: hex(t.accent, p.accent),
       font: one(t.font, Object.keys(FONTS), 'sans'), corners: one(t.corners, Object.keys(CORNERS), 'soft'),
@@ -322,7 +330,7 @@ export function usedAssets(site) {
 
 /** Every site starts from this card. */
 export const newCard = () => clean({
-  v: 4, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' }, footer: { text: 'The end' },
+  v: 5, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' }, footer: { text: 'The end' },
   blocks: [
     { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
     { type: 'text', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },
