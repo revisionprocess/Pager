@@ -35,23 +35,23 @@ export async function makeFile(site) {
 <style>html,body{margin:0;height:100%;background:${lastColour(s.theme)}}
 ${css}</style></head><body>
 ${renderSite(s)}
-<script type="application/json" id="fourby-data">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>
+<script type="application/json" id="page-data">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>
 <script>${js}</script></body></html>`;
   return new File([html], `${slug(s)}.html`, { type: 'text/html' });
 }
 
 /** A project keeps everything editable, the way a design program's own files do. */
 export function makeProject(site) {
-  const body = JSON.stringify({ app: 'fourby', kind: 'project', site: trimmed(site) });
-  return new File([body], `${slug(site)}.fourby`, { type: 'application/octet-stream' });
+  const body = JSON.stringify({ app: 'page', kind: 'project', site: trimmed(site) });
+  return new File([body], `${slug(site)}.page`, { type: 'application/octet-stream' });
 }
 
-/** Read a project or a saved web page. Returns null for anything else. */
+/** Read a project or a saved web page, including ones made when the app was called Fourby. Returns null for anything else. */
 export function readFile(text) {
   if (/^\s*\{/.test(text)) {
     const p = JSON.parse(text);
-    return p.app === 'fourby' && p.site ? clean(p.site) : null;
+    return ['page', 'fourby'].includes(p.app) && p.site ? clean(p.site) : null;
   }
-  const m = text.match(/<script type="application\/json" id="fourby-data">([\s\S]*?)<\/script>/);
+  const m = text.match(/<script type="application\/json" id="(?:page|fourby)-data">([\s\S]*?)<\/script>/);
   return m ? clean(JSON.parse(m[1])) : null;
 }

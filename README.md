@@ -1,4 +1,4 @@
-# Fourby
+# Page
 
 Build a simple mobile website on your phone. The page is a grid **4 squares wide and as tall as you like**; everything on it is a block you drag, resize and restyle with your thumb. Part digital business card, part tiny personal site.
 
@@ -27,9 +27,9 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 |---|---|---|
 | PDF | One page with sharp photos and working links | Everything is written out in full: contact details, accordions, menu descriptions |
 | HTML | One `.html` file with sharp photos | Links list and accordions work even where scripts are blocked. Host it anywhere |
-| Project file | One `.fourby` file, the editable original | Open it on any device: tap the site's name, then **Open a project** |
+| Project file | One `.page` file, the editable original | Open it on any device: tap the site's name, then **Open a project** |
 
-Links made by earlier releases still open.
+Links and files made by earlier releases, when the app was called Fourby, still open.
 
 For a short permanent address, put a saved file in this repo as `sites/<name>/index.html`; it appears at `…/mobile-grid-website-builder/sites/<name>/`.
 
@@ -51,6 +51,6 @@ Run it: `python3 -m http.server 8123`, then open http://localhost:8123
 
 Test it: `node --test tests/*.test.mjs` for the core, and `node tests/phone.e2e.cjs` (needs Playwright and the server above) for a full run on an emulated phone (set `PART` to `journey`, `page`, `features` or `blocks` to run one part).
 
-Pushing to `main` publishes: a workflow runs the core tests, stamps the files with a version (shown under My sites) and copies them to `gh-pages`. Don't edit `gh-pages` by hand.
+Pushing to `main` publishes: a workflow runs the core tests, stamps the files with a version (shown under My pages) and copies them to `gh-pages`. Don't edit `gh-pages` by hand.
 
 Icons are from [Lucide](https://lucide.dev) (ISC License).

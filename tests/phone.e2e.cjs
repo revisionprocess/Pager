@@ -173,7 +173,7 @@ let page0, errs;
   assert.equal(await on.getByText(/link/i).filter({ hasText: 'Copy' }).count(), 0, 'no link export');
   for (const n of ['PDF', 'HTML', 'Save project file']) await on.getByRole('button', { name: n }).tap();
   await p.waitForTimeout(500);
-  assert.deepEqual((await p.evaluate(() => window.sent)).sort(), ['my-card.fourby application/octet-stream true', 'my-card.html text/html true', 'my-card.pdf application/pdf true']);
+  assert.deepEqual((await p.evaluate(() => window.sent)).sort(), ['my-card.html text/html true', 'my-card.page application/octet-stream true', 'my-card.pdf application/pdf true']);
   await p.evaluate(() => { navigator.canShare = undefined; });
   const saved = await save('HTML'), pdf = await save('PDF'), project = await save('Save project file');
   if (out) fs.copyFileSync(pdf, `${out}/site.pdf`);
@@ -284,7 +284,7 @@ let page0, errs;
     }
     await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
     // New sites are the same card, with no template picker.
-    await p.locator('.name').tap(); await p.waitForTimeout(400); await p.getByRole('button', { name: 'New site' }).tap(); await p.waitForTimeout(400);
+    await p.locator('.name').tap(); await p.waitForTimeout(400); await p.getByRole('button', { name: 'New page' }).tap(); await p.waitForTimeout(400);
     assert.equal(await p.locator('#canvas h1').textContent(), 'Your name'); assert.equal(await p.locator('.sheet.on').count(), 0);
     if (out) {
       const wide = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' })).newPage();

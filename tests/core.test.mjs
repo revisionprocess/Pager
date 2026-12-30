@@ -186,3 +186,13 @@ test('the page can end right under its last content, clearing plus signs below',
   assert.equal(endAt(blocks, 9).blocks.length, blocks.length);
   assert.equal(endAt(blocks.filter((b) => b.type === 'slot'), 0).end, 0);
 });
+test('files from when the app was called Fourby still open', async () => {
+  globalThis.document ??= { querySelector: () => ({ content: 'dev' }) }; // js/version.js looks at the page as it loads
+  globalThis.location ??= { origin: '', pathname: '' };
+  const { readFile } = await import('../js/share.js'), site = JSON.stringify({ v: 5, name: 'Mine' });
+  for (const app of ['page', 'fourby']) {
+    assert.equal(readFile(`{"app":"${app}","kind":"project","site":${site}}`).name, 'Mine');
+    assert.equal(readFile(`<p></p><script type="application/json" id="${app}-data">${site}</script>`).name, 'Mine');
+  }
+  assert.equal(readFile('{"app":"other","site":{}}'), null);
+});

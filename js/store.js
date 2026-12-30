@@ -1,7 +1,7 @@
 // Sites live in IndexedDB on this device (localStorage is too small for photos).
 let dbp;
 const db = () => (dbp ||= new Promise((ok, no) => {
-  const r = indexedDB.open('fourby', 1);
+  const r = indexedDB.open('fourby', 1); // the app's first name; changing it would lose everyone's saved pages
   r.onupgradeneeded = () => r.result.createObjectStore('sites', { keyPath: 'id' });
   r.onsuccess = () => ok(r.result);
   r.onerror = () => no(r.error);

@@ -290,7 +290,7 @@ export function clean(raw) {
   for (const { id: k } of [...blocks]) blocks = place(blocks, k, {}, { tidy: false }); // no overlaps
   for (const k of gone) if (blocks.some((b) => b.id === k)) blocks = remove(blocks, k);
   return {
-    v: 5, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
+    v: 5, id: id(s.id), name: str(s.name, 80) || 'My page', updated: int(s.updated, 0, 1e15, 0),
     theme: {
       name: str(t.name, 20), bg: hex(t.bg, p.bg), bg2: hex(t.bg2), fg: hex(t.fg, p.fg), accent: hex(t.accent, p.accent),
       font: one(t.font, Object.keys(FONTS), 'sans'), corners: one(t.corners, Object.keys(CORNERS), 'soft'),

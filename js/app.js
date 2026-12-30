@@ -14,6 +14,9 @@ let site, sel = null, undo = [], redo = [], lastKey = null, page, grid;
 const block = (id = sel) => site.blocks.find((b) => b.id === id);
 const ic = (n) => h('span', { className: 'i', html: icon(n) });
 
+/** The app's mark: four squares' worth of dots. */
+const MARK = '<svg class="mark" viewBox="0 0 18 18" aria-hidden="true"><circle cx="5" cy="5" r="3.2" fill="#ff5f57"/><circle cx="13" cy="5" r="3.2" fill="#febc2e"/><circle cx="5" cy="13" r="3.2" fill="#28c840"/><circle cx="13" cy="13" r="3.2" fill="#0a84ff"/></svg>';
+
 /* ---------- state ---------- */
 const snap = () => JSON.stringify({ name: site.name, theme: site.theme, header: site.header, cta: site.cta, footer: site.footer, end: site.end, blocks: site.blocks });
 
@@ -128,7 +131,7 @@ function draw(blocks = site.blocks) {
 
 function chrome() {
   $('#top').replaceChildren(h('div', {},
-    h('button', { type: 'button', className: 'name', onclick: sitesSheet, 'aria-label': `${site.name}. My sites` }, h('span', {}, site.name), ic('chevron-down')),
+    h('button', { type: 'button', className: 'name', onclick: sitesSheet, 'aria-label': `${site.name}. My pages` }, h('span', { className: 'dots4', html: MARK }), h('span', {}, site.name), ic('chevron-down')),
     h('button', { type: 'button', className: 'ib', 'aria-label': 'Undo', disabled: !undo.length, onclick: () => travel(undo, redo) }, ic('undo-2')),
     h('button', { type: 'button', className: 'ib', 'aria-label': 'Redo', disabled: !redo.length, onclick: () => travel(redo, undo) }, ic('redo-2')),
     h('button', { type: 'button', className: 'share', onclick: publishSheet }, 'Publish')));
@@ -138,13 +141,13 @@ function chrome() {
     btn('copy', 'Copy', duplicate),
     btn('arrow-up-to-line', 'Space', () => change(() => { site.blocks = addRowAbove(site.blocks, sel); })),
     btn('trash-2', 'Delete', removeSel, 'red'),
-    btn('check', 'Done', () => select(null)),
+    btn('check', 'Done', () => select(null), 'ok'),
   ] : [
     btn('plus', 'Add', () => addSheet(), 'main'),
-    btn('palette', 'Style', styleSheet),
-    btn('link', 'Links', () => contactSheet()),
-    btn('rectangle-horizontal', 'Footer', () => footerSheet()),
-    btn('play', 'Preview', preview),
+    btn('palette', 'Style', styleSheet, 't-red'),
+    btn('link', 'Links', () => contactSheet(), 't-yellow'),
+    btn('rectangle-horizontal', 'Footer', () => footerSheet(), 't-green'),
+    btn('play', 'Preview', preview, 't-blue'),
   ]));
 }
 
@@ -627,7 +630,7 @@ function contactSheet(tab = contactTab) {
     ['edit', 'Edit', looks]];
   const showMenu = () => { menuShown = contactTab === 'links'; draw(); };
   sheet({
-    title: 'Links', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); },
+    title: 'Links', tone: 'yellow', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); },
     body: tabbed('Links parts', tabs, contactTab, (k) => { contactTab = k; lastKey = null; showMenu(); }),
   });
   showMenu();
@@ -640,7 +643,7 @@ function footerSheet(atText = false) {
   const set = (part, k) => (v) => change(() => { site[part] = { ...site[part], [k]: v }; }, `${part}.${k}`);
   const words = section('Footer text');
   sheet({
-    title: 'Footer', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
+    title: 'Footer', tone: 'green', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
       section('Call to action button'),
       field('Button text', c.text, set('cta', 'text'), { placeholder: CTA_TEXT }),
       linkField(c.url, set('cta', 'url')),
@@ -723,7 +726,7 @@ function styleSheet() {
     swatches('Accent', ['#1f1f1e', '#0b63ce', '#2b7a3d', '#c2255c', '#b4532a', '#ffd166'].map((c) => [c, c, c]), site.theme.accent, set('accent')),
     h('div', { className: 'note' }, 'Accent is used for buttons and highlights. Each block can also have its own colors.')];
   sheet({
-    title: 'Style', modal: false, onclose: () => { lastKey = null; },
+    title: 'Style', tone: 'red', modal: false, onclose: () => { lastKey = null; },
     body: tabbed('Style parts', [['looks', 'Looks', looks], ['back', 'Background', backs], ['colors', 'Colors', colors]], styleTab, (k) => { styleTab = k; lastKey = null; }),
   });
 }
@@ -743,12 +746,12 @@ async function sitesSheet() {
       sitesSheet();
     }));
   sheet({
-    title: 'My sites', body: h('div', { style: 'display:contents' },
-      field('Name of this site', site.name, (v) => change(() => { site.name = v || 'My site'; }, 'name'), { maxLength: 80 }),
+    title: 'My pages', body: h('div', { style: 'display:contents' },
+      field('Name of this page', site.name, (v) => change(() => { site.name = v || 'My page'; }, 'name'), { maxLength: 80 }),
       h('div', { className: 'items' }, list.map(row)),
-      h('button', { type: 'button', className: 'big', onclick: async () => { closeSheet(); await open(newCard()); save(); } }, ic('plus'), 'New site'),
+      h('button', { type: 'button', className: 'big', onclick: async () => { closeSheet(); await open(newCard()); save(); } }, ic('plus'), 'New page'),
       h('button', { type: 'button', className: 'line', onclick: openFile }, ic('upload'), 'Open a project'),
-      h('div', { className: 'note' }, 'Sites are kept in this browser, on this device only.', h('br'), `Version ${VERSION}`)),
+      h('div', { className: 'note' }, 'Pages are kept in this browser, on this device only.', h('br'), `Version ${VERSION}`)),
   });
 }
 async function openFile() {
@@ -760,7 +763,7 @@ async function openFile() {
     closeSheet();
     await open({ ...s, id: uid() });
     save();
-  } catch { toast("That isn't a Fourby project or web page."); }
+  } catch { toast("That wasn't made with Page."); }
 }
 /* ---------- publish ---------- */
 /** Things a visitor would notice are unfinished. */
@@ -801,13 +804,13 @@ function publishSheet() {
   page.catch(() => {}); pdf.catch(() => {});
   const button = (cls, i, label, make) => h('button', { type: 'button', className: cls, onclick: () => deliver(make) }, ic(i), label);
   sheet({
-    title: 'Publish', body: h('div', { style: 'display:contents' },
+    title: 'Publish', tone: 'blue', body: h('div', { style: 'display:contents' },
       todo.length > 0 && h('div', { className: 'warn' }, 'Before you publish:', h('ul', {}, todo.map((t) => h('li', {}, t)))),
       group('Save as', h('div', { className: 'two' }, button('big', 'file-text', 'PDF', () => pdf), button('big', 'globe', 'HTML', () => page)),
         h('div', { className: 'note' }, 'Finished copies to text, AirDrop or email, with sharp photos and working links. HTML is the full page, with a links list and accordions that open. PDF shows everything already open.')),
       section('Keep it editable'),
       button('line', 'pencil', 'Save project file', () => makeProject(site)),
-      h('div', { className: 'note' }, 'Your original, for changing later on any device. To open it again, tap your site’s name at the top left, then Open a project.')),
+      h('div', { className: 'note' }, 'Your original, for changing later on any device. To open it again, tap your page’s name at the top left, then Open a project.')),
   });
 }
 
@@ -838,7 +841,7 @@ async function visit(code) {
     document.title = s.name;
     document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = backing(s.theme); });
     show(s);
-    $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(lastColour(s.theme))}` }, h('a', { href: location.pathname }, 'Made with Fourby')));
+    $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(lastColour(s.theme))}` }, h('a', { href: location.pathname }, 'Made with Page')));
   } catch {
     $('#view').hidden = false;
     $('#view').append(h('div', { className: 'lost' }, h('h1', {}, "This link didn't open"), h('p', {}, window.DecompressionStream ? 'Part of it may have been cut off when it was sent. Ask for it again, or for the site as a file.' : 'This browser is too old to open it. Update it, or ask for the site as a file.'), h('a', { href: location.pathname }, 'Build your own site')));

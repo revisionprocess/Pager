@@ -44,11 +44,11 @@ export function closeSheet() {
   if (back?.isConnected) back.focus({ preventScroll: true });
 }
 
-export function sheet({ title, body, onclose, modal = true, done = 'Done' }) {
+export function sheet({ title, tone, body, onclose, modal = true, done = 'Done' }) {
   const back = current ? current.back : document.activeElement;
   closeSheet();
   const scrim = modal && h('div', { className: 'scrim', onclick: closeSheet });
-  const head = h('div', { className: 'sh-head' }, h('i', { className: 'grab' }), h('h2', {}, title), h('button', { type: 'button', className: 'txt', onclick: closeSheet }, done));
+  const head = h('div', { className: 'sh-head' }, h('i', { className: 'grab' }), h('h2', { className: tone ? `t-${tone}` : '' }, title), h('button', { type: 'button', className: 'txt', onclick: closeSheet }, done));
   const el = h('div', { className: `sheet${modal ? '' : ' live'}`, role: 'dialog', 'aria-label': title, tabIndex: -1 }, head, h('div', { className: 'sh-body' }, body));
   if (scrim) document.body.append(scrim);
   document.body.append(el);
