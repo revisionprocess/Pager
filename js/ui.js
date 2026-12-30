@@ -31,13 +31,16 @@ export function toast(msg) {
 let current = null;
 export const sheetOpen = () => !!current;
 
+/** While a sheet covers the page, keyboards and screen readers stay inside it. */
+const behind = (off) => ['#editor', '#view'].forEach((s) => { $(s).inert = off; });
+
 export function closeSheet() {
   if (!current) return;
   const { el, scrim, onclose, back } = current;
   current = null;
   document.documentElement.classList.remove('has-sheet');
   el.classList.remove('on');
-  if (scrim) scrim.remove();
+  if (scrim) { scrim.remove(); behind(false); }
   el.inert = true;
   setTimeout(() => el.remove(), 260);
   onclose?.();
@@ -49,8 +52,8 @@ export function sheet({ title, tone, body, onclose, modal = true, done = 'Done' 
   closeSheet();
   const scrim = modal && h('div', { className: 'scrim', onclick: closeSheet });
   const head = h('div', { className: 'sh-head' }, h('i', { className: 'grab' }), h('h2', { className: tone ? `t-${tone}` : '' }, title), h('button', { type: 'button', className: 'txt', onclick: closeSheet }, done));
-  const el = h('div', { className: `sheet${modal ? '' : ' live'}`, role: 'dialog', 'aria-label': title, tabIndex: -1 }, head, h('div', { className: 'sh-body' }, body));
-  if (scrim) document.body.append(scrim);
+  const el = h('div', { className: `sheet${modal ? '' : ' live'}`, role: 'dialog', 'aria-modal': modal ? 'true' : null, 'aria-label': title, tabIndex: -1 }, head, h('div', { className: 'sh-body' }, body));
+  if (scrim) { document.body.append(scrim); behind(true); }
   document.body.append(el);
   let y0 = null;
   head.onpointerdown = (e) => { if (!e.target.closest('button')) { y0 = e.clientY; head.setPointerCapture(e.pointerId); el.style.transition = 'none'; } };
@@ -102,11 +105,12 @@ export function toggle(label, value, on) {
   return h('label', { className: 'tog' }, h('span', {}, label), h('input', { type: 'checkbox', role: 'switch', checked: value, onchange: (e) => on(e.target.checked) }));
 }
 
+let notes = 0;
 export function field(label, value, on, props = {}) {
   const { area, hint, check, ...rest } = props;
-  const note = h('div', { className: 'note' }, hint || '');
-  const verify = (v) => { if (check) { const bad = check(v); note.textContent = bad || hint || ''; note.classList.toggle('bad', !!bad); } };
-  const input = h(area ? 'textarea' : 'input', { value, 'aria-label': label, rows: area ? 3 : null, autocomplete: 'off', ...rest, oninput: (e) => { on(e.target.value); note.classList.remove('bad'); }, onblur: (e) => verify(e.target.value) });
+  const note = h('div', { className: 'note', id: `note-${++notes}`, 'aria-live': check ? 'polite' : null }, hint || '');
+  const verify = (v) => { if (check) { const bad = check(v); note.textContent = bad || hint || ''; note.classList.toggle('bad', !!bad); input.setAttribute('aria-invalid', String(!!bad)); } };
+  const input = h(area ? 'textarea' : 'input', { value, 'aria-label': label, 'aria-describedby': hint || check ? note.id : null, rows: area ? 3 : null, autocomplete: 'off', ...rest, oninput: (e) => { on(e.target.value); note.classList.remove('bad'); }, onblur: (e) => verify(e.target.value) });
   return group(label, input, (hint || check) && note);
 }
 

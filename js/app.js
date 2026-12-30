@@ -2,7 +2,7 @@
 import { icon, PICKABLE } from './icons.js';
 import { hit, place, insert, remove, setHeight, addRowBelow, rows, COLS } from './layout.js';
 import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, nextName, videoLink, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
-import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
+import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, menuItems, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColor } from './render.js';
 import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
 import { pick, importFile, importVideo, MAX_VIDEO } from './images.js';
 import { makeFile, makeProject, readFile, unpack, slug } from './share.js';
@@ -44,17 +44,32 @@ function travel(from, to) {
   save();
 }
 
-let saveT, warned;
+let saveT = null, unsaved = false;
+// Other tabs with the same page open are told when it is saved, so none of them later puts back an old copy.
+const tabs = window.BroadcastChannel ? new BroadcastChannel('page') : null;
+let stale = false;
+if (tabs) tabs.onmessage = (e) => { if (e.data === site?.id) { stale = true; catchUp(); } };
+async function catchUp() {
+  if (!stale || saveT || sheetOpen() || g || $('#editor').hidden) return;
+  stale = false;
+  const next = await store.get(site.id).catch(() => null), y = scrollY;
+  if (next && !saveT) { await open(next); scrollTo(0, y); }
+}
 async function flush() {
   clearTimeout(saveT); saveT = null;
-  try { await store.put({ ...site, updated: Date.now() }); } catch {
-    if (!warned) toast("This browser isn't saving your work. Use Publish to keep a copy.");
-    warned = true;
+  order();
+  try {
+    await store.put({ ...site, updated: Date.now() });
+    unsaved = false; stale = false;
+    tabs?.postMessage(site.id);
+  } catch {
+    if (!unsaved) toast("This browser isn't saving your work. Use Publish to keep a copy.");
+    unsaved = true;
   }
 }
 function save() { clearTimeout(saveT); saveT = setTimeout(flush, 400); }
 addEventListener('pagehide', () => saveT && flush());
-document.addEventListener('visibilitychange', () => document.hidden && saveT && flush());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); else if (saveT) flush(); });
 
 async function open(next) {
   if (saveT) await flush();
@@ -64,7 +79,7 @@ async function open(next) {
   undo = []; redo = []; lastKey = null; sel = null;
   try { localStorage.setItem('fourby:last', site.id); } catch { /* private mode */ }
   $('#canvas').replaceChildren();
-  draw();
+  draw(); order();
   // Events used to be drawn as a month; the list is shorter, so close the space that leaves.
   site.blocks.filter((b) => b.type === 'calendar' && b.auto).forEach((b) => autofit(b.id));
   undo = []; lastKey = null; chrome();
@@ -73,11 +88,12 @@ async function open(next) {
 
 /* ---------- drawing ---------- */
 const cell = () => grid.clientWidth / COLS;
+const press = (fn) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
 const setHTML = (el, html) => { if (el._html !== html) { el.innerHTML = html; el._html = html; } };
 
 function draw(blocks = site.blocks) {
   if (!$('#canvas .site')) {
-    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="endbar" role="slider" tabindex="0" aria-label="Page length in rows"></div><div class="ctaw" role="button" tabindex="0" aria-label="Call to action"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div><div class="tip">Hold a block until it lifts to move it. Drag the dashed line to set where your page ends.</div>';
+    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="endbar" role="slider" tabindex="0" aria-valuemin="0" aria-orientation="vertical" aria-label="Page length in rows"></div><div class="ctaw" role="button" tabindex="0" aria-label="Call to action"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div><div class="tip">Hold a block until it lifts to move it. Drag “Page ends here” to set how long your page is.</div>';
     page = $('#canvas .page'); grid = $('#canvas .grid');
     grid.addEventListener('pointerdown', down);
     grid.addEventListener('click', () => { const d = tapped; tapped = null; if (d) tap(d); });
@@ -88,15 +104,16 @@ function draw(blocks = site.blocks) {
     });
     endbar($('.endbar', page));
     $('.ctaw', page).addEventListener('click', () => footerSheet());
-    $('.ctaw', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet());
+    $('.ctaw', page).addEventListener('keydown', press(() => footerSheet()));
     $('.foot', page).addEventListener('click', () => footerSheet(true));
-    $('.foot', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet(true));
+    $('.foot', page).addEventListener('keydown', press(() => footerSheet(true)));
   }
   const root = $('#canvas .site'), css = siteStyle(site);
   if (root._css !== css) { root.setAttribute('style', css); root._css = css; }
   setHTML($('.head', page), headerInner(site, true, menuShown) || `<div class="hd">${icon('camera')}</div>`);
 
   setHTML($('.foot', page), footerInner(site));
+  $('.foot', page).setAttribute('aria-label', `${$('.foot', page).textContent.trim()} Footer`.trim());
   setHTML($('.ctaw', page), ctaInner(site, true));
   setHTML($('.back', root), backdrop(site));
 
@@ -110,10 +127,11 @@ function draw(blocks = site.blocks) {
       grid.append(el);
     }
     old.delete(b.id);
-    el.setAttribute('aria-label', `${TYPES[b.type].label} block`);
     const st = blockStyle(b);
     if (el._st !== st) { for (const kv of st.split(';')) el.style.setProperty(...kv.split(':')); el._st = st; }
     setHTML(el.firstChild, blockInner(b, site, true));
+    const words = el.firstChild.textContent.replace(/\s+/g, ' ').trim();
+    el.setAttribute('aria-label', `${words ? `${words.slice(0, 120)}, ` : ''}${TYPES[b.type].label} block`);
     el.classList.toggle('sel', b.id === sel);
     const rz = $('.rz', el);
     if (b.id === sel && !rz) el.append(h('div', { className: 'rz' }));
@@ -135,9 +153,20 @@ function draw(blocks = site.blocks) {
     more.style.setProperty('--at', free);
   }
   const bar = $('.endbar', page);
-  bar.setAttribute('aria-valuenow', n);
+  bar.setAttribute('aria-valuenow', n); bar.setAttribute('aria-valuetext', `${n} row${n === 1 ? '' : 's'}`);
   setHTML(bar, `${icon('chevron-up')}<span>${bar.classList.contains('on') ? `${n} row${n === 1 ? '' : 's'}` : 'Page ends here'}</span>${icon('chevron-down')}`);
   chrome();
+}
+
+/** Keep blocks in reading order for keyboards and screen readers, once things have settled. */
+function order() {
+  if (g || !grid) return;
+  const els = [...grid.querySelectorAll('.b')], at = new Map(site.blocks.map((b) => [b.id, b.y * COLS + b.x]));
+  const want = [...els].sort((a, b) => at.get(a.dataset.id) - at.get(b.dataset.id));
+  if (want.every((el, i) => el === els[i])) return;
+  const had = grid.contains(document.activeElement) && document.activeElement;
+  grid.append(...want, ...grid.querySelectorAll('.more'));
+  if (had) had.focus({ preventScroll: true });
 }
 
 function chrome() {
@@ -345,12 +374,12 @@ addEventListener('keydown', (e) => {
 const needsPhotos = (b) => (b.type === 'image' && !b.src) || (b.images && !b.images.length);
 const needsVideo = (b) => b.type === 'video' && !b.src && !videoLink(b.link);
 async function fillVideo(id) {
-  const [f] = await pick(false, 'video/*');
+  const home = site.id, [f] = await pick(false, 'video/*');
   if (!f) return;
   toast('Adding video…');
   try {
     const { url, poster, ratio } = await importVideo(f), b = block(id);
-    if (!b) return;
+    if (!b || site.id !== home) return;
     const k = uid(), p = poster && uid();
     site.assets[k] = url; if (p) site.assets[p] = poster;
     change(() => {
@@ -364,14 +393,17 @@ async function fillVideo(id) {
   }
 }
 async function addPhotos(multiple) {
-  const files = await pick(multiple), out = [];
+  const home = site.id, files = await pick(multiple), out = [], fresh = {};
+  if (files.length > 1) toast(`Adding ${files.length} photos…`);
   for (const f of files) {
     try {
       const { url, ratio } = await importFile(f), k = uid();
-      site.assets[k] = url;
+      fresh[k] = url;
       out.push({ k, ratio });
     } catch { toast(`Couldn't open ${f.name}. Try a JPG or PNG.`); }
   }
+  if (site.id !== home) return []; // another page was opened meanwhile
+  Object.assign(site.assets, fresh);
   return out;
 }
 async function fillPhotos(id) {
@@ -394,7 +426,7 @@ function addSheet(at) {
   const add = (type, extra = {}) => {
     const { min } = TYPES[type];
     let at4 = null, used = slot ? [slot] : [];
-    if (slot && ['accordion', 'prices', 'calendar', 'chart'].includes(type)) { // these read best full width, so take in empty neighbours
+    if (slot && ['accordion', 'prices', 'calendar', 'chart'].includes(type)) { // these read best full width, so take in empty neighbors
       const wide = { id: '', x: 0, y: slot.y, w: COLS, h: slot.h }, met = site.blocks.filter((k) => hit(k, wide));
       if (met.every((k) => k.type === 'slot')) { at4 = { x: 0, w: COLS }; used = met; }
     }
@@ -445,10 +477,10 @@ const entry = (it, k, label, changed, area, type = 'text') => h(area ? 'textarea
 
 /** A month to tap days on, with the events listed below it. Only the editor shows the month; the page shows the list. */
 function eventsEditor(b, save) {
-  const items = structuredClone(eventsInOrder(b)), box = h('div', { style: 'display:contents' });
+  const items = structuredClone([...eventsInOrder(b), ...b.events.filter((e) => !dateOf(e.date))]), box = h('div', { style: 'display:contents' });
   const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const now = new Date(), today = iso(now.getFullYear(), now.getMonth(), now.getDate());
-  const first = dateOf((items.find((e) => e.date >= today) || items[items.length - 1] || { date: today }).date);
+  const dated = items.filter((e) => e.date), first = dateOf((dated.find((e) => e.date >= today) || dated[dated.length - 1] || { date: today }).date);
   let y = first.getFullYear(), m = first.getMonth(), list;
   const month = h('div', { className: 'cal', role: 'group', 'aria-label': 'Calendar' });
   const changed = () => { save(structuredClone(items)); drawMonth(); };
@@ -794,22 +826,30 @@ async function sitesSheet() {
   let list = [];
   const fallback = site.name; // a name can't be left empty
   try { list = (await store.all()).sort((a, b) => b.updated - a.updated); } catch { /* shown as empty */ }
+  const lost = () => toast("That didn't work. Try again.");
   const row = (s) => h('div', { className: `item${s.id === site.id ? ' now' : ''}` },
-    h('button', { type: 'button', onclick: () => { closeSheet(); if (s.id !== site.id) open(s); } }, ic('file-text'), h('span', { style: 'min-width:0' }, h('b', {}, s.name), h('small', {}, new Date(s.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })))),
-    iconBtn('copy', `Copy ${s.name}`, async () => { await store.put({ ...s, id: uid(), name: `${s.name} copy`, updated: Date.now() }); sitesSheet(); }),
+    h('button', { type: 'button', onclick: () => { closeSheet(); if (s.id !== site.id) open(s).catch(() => toast("That page couldn't be opened.")); } }, ic('file-text'), h('span', { style: 'min-width:0' }, h('b', {}, s.name), h('small', {}, new Date(s.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })))),
+    iconBtn('copy', `Copy ${s.name}`, async () => {
+      try { await store.put({ ...s, id: uid(), name: `${s.name} copy`, updated: Date.now() }); } catch { return lost(); }
+      sitesSheet();
+    }),
     iconBtn('trash-2', `Delete ${s.name}`, async () => {
       if (!confirm(`Delete “${s.name}” from this phone? This can't be undone.`)) return;
-      await store.del(s.id);
+      if (s.id === site.id) { clearTimeout(saveT); saveT = null; } // or a waiting save would bring it back
+      try { await store.del(s.id); } catch { return lost(); }
       if (s.id === site.id) { const [n] = list.filter((k) => k.id !== s.id); await open(n || newCard()); if (!n) save(); }
       sitesSheet();
     }));
   sheet({
     title: 'My pages', body: h('div', { style: 'display:contents' },
-      field('Name of this page', site.name, (v) => change(() => { site.name = v.trim() || fallback; }, 'name'), { maxLength: 80 }),
+      field('Name of this page', site.name, (v) => {
+        change(() => { site.name = v.trim() || fallback; }, 'name');
+        const now = $('.item.now b'); if (now) now.textContent = site.name;
+      }, { maxLength: 80 }),
       h('div', { className: 'items' }, list.map(row)),
       h('button', { type: 'button', className: 'big', onclick: async () => { closeSheet(); await open(newCard(nextName([site.name, ...list.map((s) => s.name)]))); save(); } }, ic('plus'), 'New page'),
       h('button', { type: 'button', className: 'line', onclick: openFile }, ic('upload'), 'Open a project'),
-      h('div', { className: 'note' }, 'Pages are kept in this browser, on this device only.', h('br'), `Version ${VERSION}`)),
+      h('div', { className: 'note' }, 'Pages are kept in this browser, on this device only. A browser can clear pages it hasn’t shown in a while, so keep a project file of anything important: Publish, then Save project file.', h('br'), `Version ${VERSION}`)),
   });
 }
 async function openFile() {
@@ -834,25 +874,29 @@ function unfinished() {
   if (site.blocks.some(needsPhotos)) out.push("A photo spot is empty, so it won't show.");
   for (const b of site.blocks) {
     if (b.type === 'calendar' && !eventsInOrder(b).length && !cleanUrl(b.url) && !googleUrl(b.gcal)) out.push("An events section has no events or calendar link, so it won't show.");
+    if (b.type === 'calendar' && b.events.some((e) => !dateOf(e.date))) out.push("An event has no date, so it won't show.");
     if (b.type === 'chart' && !chartRows(b).length) out.push("A chart has no numbers, so it won't show.");
     if (b.type === 'chart' && JSON.stringify(b.items) === JSON.stringify(CHART_SAMPLE)) out.push('A chart still has its sample numbers.');
   }
   site.blocks.filter((b) => b.type === 'button' && !cleanUrl(b.url)).forEach((b) => out.push(`The button “${b.text || b.icon}” has no link.`));
   if (site.cta.on && !cleanUrl(site.cta.url)) out.push(`The “${site.cta.text.trim() || CTA_TEXT}” button has no link, so it won't show.`);
   for (const [k, make] of [['phone', phoneUrl], ['email', emailUrl]]) if (m.looks[k].on && !make(m[k])) out.push(`The ${k} button is empty, so it won't show.`);
-  if (m.looks.links.on && ![m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("The links button is empty, so it won't show.");
+  if (m.looks.links.on && !menuItems(m)) out.push("The links button is empty, so it won't show.");
   return out;
 }
 /** Hand a file to the phone's share sheet, or download it. */
 async function deliver(make) {
+  const slow = setTimeout(() => toast('Making your file…'), 300);
   let f;
-  try { f = await make(); } catch { return toast("Couldn't make the file. Check your connection and try again."); }
+  try { f = await make(); } catch { return toast("Couldn't make the file. Check your connection and try again."); } finally { clearTimeout(slow); }
   if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer: coarse)').matches) {
-    try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; }
+    // Closed by the person, or already open from an earlier tap: either way there is nothing more to do.
+    try { return await navigator.share({ files: [f] }); } catch (e) { if (['AbortError', 'InvalidStateError'].includes(e.name)) return; }
   }
   const a = h('a', { href: URL.createObjectURL(f), download: f.name });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(`Saved ${f.name}`);
 }
 
 function publishSheet() {
@@ -879,20 +923,27 @@ function show(s) {
   document.dispatchEvent(new Event('page:shown'));
   $('#view').hidden = false;
   $('#editor').hidden = true;
-  document.body.style.background = lastColour(s.theme);
+  document.body.style.background = lastColor(s.theme);
 }
+let leave = null;
 function preview() {
   const y = scrollY;
   select(null);
   show(site);
   scrollTo(0, 0);
-  $('#view').append(h('div', { className: 'pbar' }, h('button', { type: 'button', className: 'pill', onclick: () => {
+  leave = () => {
+    leave = null;
+    closeSheet();
     $('#view').replaceChildren(); $('#view').hidden = true; $('#editor').hidden = false;
     document.body.style.background = '';
+    document.dispatchEvent(new Event('page:shown'));
     scrollTo(0, y);
-  } }, ic('pencil'), 'Back to editing'),
-  h('button', { type: 'button', className: 'pill go', onclick: publishSheet }, 'Publish')));
+  };
+  history.pushState(null, ''); // so the phone's Back button returns to editing instead of leaving Page
+  $('#view').append(h('div', { className: 'pbar' }, h('button', { type: 'button', className: 'pill', onclick: () => history.back() }, ic('pencil'), 'Back to editing'),
+    h('button', { type: 'button', className: 'pill go', onclick: publishSheet }, 'Publish')));
 }
+addEventListener('popstate', () => leave?.());
 
 async function visit(code) {
   try {
@@ -901,7 +952,7 @@ async function visit(code) {
     document.title = s.name;
     document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = backing(s.theme); });
     show(s);
-    $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(lastColour(s.theme))}` }, h('a', { href: location.pathname }, 'Made with Page')));
+    $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(lastColor(s.theme))}` }, h('a', { href: location.pathname }, 'Made with Page')));
   } catch {
     $('#view').hidden = false;
     $('#view').append(h('div', { className: 'lost' }, h('h1', {}, "This link didn't open"), h('p', {}, window.DecompressionStream ? 'Part of it may have been cut off when it was sent. Ask for it again, or for the page as a file.' : 'This browser is too old to open it. Update it, or ask for the page as a file.'), h('a', { href: location.pathname }, 'Build your own with Page')));
@@ -911,8 +962,10 @@ async function visit(code) {
 /** Pick up a new release when the app is opened or returned to, never mid-edit. */
 async function refresh() {
   const v = await newer();
-  if (!v || sheetOpen() || g) return;
+  const showing = !$('#view').hidden && !location.hash.startsWith('#s=');
+  if (!v || sheetOpen() || g || showing) return;
   if (saveT) await flush();
+  if (unsaved) return; // reloading would lose what this browser won't save
   update(v);
 }
 
@@ -922,6 +975,7 @@ async function start() {
   addEventListener('hashchange', () => location.reload());
   if (location.hash.startsWith('#s=')) return visit(location.hash.slice(3));
   $('#editor').hidden = false;
+  history.scrollRestoration = 'manual';
   let mine;
   try {
     // Pages still wearing the old default name are numbered, oldest first.
@@ -930,6 +984,9 @@ async function start() {
     mine = await store.get(localStorage.getItem('fourby:last') || '') || (await store.all()).sort((a, b) => b.updated - a.updated)[0];
     navigator.storage?.persist?.().catch(() => {});
   } catch { /* storage blocked: still usable, save() warns */ }
-  await open(mine || newCard());
+  try { await open(mine || newCard()); } catch {
+    await open(newCard());
+    toast("Your last page couldn't be opened. It is still under My pages.");
+  }
 }
 start();

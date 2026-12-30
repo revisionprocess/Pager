@@ -1,6 +1,6 @@
 // Files a site can be saved as, and reading them back in.
-import { clean, usedAssets, isVideo } from './model.js';
-import { renderSite, esc, backing, lastColour } from './render.js';
+import { clean, usedAssets, isVideo, published } from './model.js';
+import { renderSite, esc, backing, lastColor } from './render.js';
 import { asset } from './version.js';
 
 const pipe = async (bytes, stream) =>
@@ -20,7 +20,7 @@ const trimmed = (site) => {
   return { ...rest, assets: Object.fromEntries(Object.keys(use).filter((k) => site.assets[k]).map((k) => [k, site.assets[k]])) };
 };
 
-export const slug = (s) => s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-site';
+export const slug = (s) => s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page';
 
 export async function makeFile(site) {
   const [css, js] = await Promise.all(['css/site.css', 'js/runtime.js'].map(async (p) => {
@@ -28,13 +28,13 @@ export async function makeFile(site) {
     if (!r.ok) throw new Error(`could not load ${p}`);
     return r.text();
   }));
-  const s = trimmed(site);
+  const s = trimmed(published(site));
   // Videos are big, so the editable copy points at the one in the page instead of repeating it.
   const slim = { ...s, assets: Object.fromEntries(Object.entries(s.assets).map(([k, v]) => [k, isVideo(v) ? '@page' : v])) };
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(s.name)}</title><meta name="theme-color" content="${backing(s.theme)}">
-<style>html,body{margin:0;height:100%;background:${lastColour(s.theme)}}
+<style>html,body{margin:0;height:100%;background:${lastColor(s.theme)}}
 ${css}</style></head><body>
 ${renderSite(s)}
 <script type="application/json" id="page-data">${JSON.stringify(slim).replace(/</g, '\\u003c')}</script>

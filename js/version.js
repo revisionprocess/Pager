@@ -14,8 +14,8 @@ export async function newer() {
 /** Reload into the new release, once per release so a slow cache can't loop us. */
 export function update(v) {
   try {
-    if (sessionStorage.getItem('fourby:tried') === v) return false;
-    sessionStorage.setItem('fourby:tried', v);
+    if (sessionStorage.getItem('page:tried') === v) return false;
+    sessionStorage.setItem('page:tried', v);
   } catch { return false; }
   const u = new URL(location.href);
   u.searchParams.set('v', v); // a fresh address, so the page itself isn't cached either

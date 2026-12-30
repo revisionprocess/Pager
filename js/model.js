@@ -172,7 +172,7 @@ const one = (v, options, d) => (options.includes(v) ? v : d);
 const hex = (v, d = '') => (HEX.test(v) ? v : d);
 const int = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
 const arr = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
-const id = (v) => (/^[\w-]{1,24}$/.test(v) ? v : uid());
+const id = (v) => (typeof v === 'string' && /^[\w-]{1,24}$/.test(v) ? v : uid());
 
 function cleanBlock(b, hasAsset) {
   if (!b || !Object.hasOwn(TYPES, b.type)) return null;
@@ -271,14 +271,34 @@ const plusSigns = (y) => [
   ...[0, 2].map((x) => newBlock('slot', { x, y: y + 1, w: 2, h: 2 })),
 ];
 
-/** Rows on the page: at least enough for the content, more if it was dragged longer. */
 /** Set where the page ends: as high as the last thing on it. Plus signs left below are cleared away. */
 export function endAt(blocks, n) {
   const kept = blocks.filter((b) => b.type !== 'slot' || b.y + b.h <= n);
   return { blocks: kept, end: Math.max(rows(kept), 0, n) };
 }
 
+/** Rows on the page: at least enough for the content, more if it was dragged longer. */
 export const pageRows = (site) => Math.max(rows(site.blocks), site.end);
+
+/** The page as it is given out: anything typed but switched off or not working stays with its owner. */
+export function published(site) {
+  const { header: hd, cta, footer } = site, m = hd.menu, on = (k) => m.looks[k].on, none = { text: '', url: '' };
+  const menu = {
+    ...m, phone: on('phone') && phoneUrl(m.phone) ? m.phone : '', email: on('email') && emailUrl(m.email) ? m.email : '',
+    place: on('links') ? m.place : '', social: Object.fromEntries(Object.entries(m.social).map(([k, v]) => [k, on('links') && socialUrl(k, v) ? v : ''])),
+    links: m.links.map((l) => (on('links') && cleanUrl(l.url) ? l : none)),
+  };
+  const tidy = (b) => {
+    if (b.type === 'video') return b.src || !videoLink(b.link) ? { ...b, link: '' } : b;
+    if (b.type === 'calendar') return { ...b, events: eventsInOrder(b), url: cleanUrl(b.url) && b.url, gcal: googleUrl(b.gcal) && b.gcal };
+    if (b.type === 'chart') return { ...b, items: b.items.filter((i) => chartRows({ items: [i] }).length) };
+    return b;
+  };
+  return {
+    ...site, header: { ...hd, title: hd.mode === 'text' ? hd.title : '', menu }, blocks: site.blocks.map(tidy),
+    cta: cta.on && cleanUrl(cta.url) ? cta : { ...cta, ...none }, footer: footer.on ? footer : { ...footer, text: '' },
+  };
+}
 
 /** What visitors get: squares that were never filled leave no hole behind. */
 export function finished(site) {
@@ -353,10 +373,10 @@ export function usedAssets(site) {
   return use;
 }
 
-/** Every site starts from this card. */
 /** The next free default name: Page 01, Page 02 and so on. */
 export const nextName = (names) => `Page ${String(Math.max(0, ...names.map((n) => +(/^Page (\d{1,6})$/.exec(n)?.[1] ?? 0))) + 1).padStart(2, '0')}`;
 
+/** Every page starts from this card. */
 export const newCard = (name = 'Page 01') => clean({
   v: 6, id: uid(), name, theme: THEMES[0], header: { mode: 'image', shape: 'circle' }, footer: { text: 'The end' },
   blocks: [

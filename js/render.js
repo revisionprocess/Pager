@@ -14,14 +14,14 @@ const lum = (h) => {
 };
 export const inkOn = (h) => (lum(h) > 0.36 ? '#17171a' : '#ffffff');
 export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-/** The plain colour that text sits on: the overlay when there is a background photo. */
+/** The plain color that text sits on: the overlay when there is a background photo. */
 export const backing = (t) => (t.photo && t.tint) || t.bg;
-export const lastColour = (t) => (t.photo && t.tint) || t.bg2 || t.bg;
+export const lastColor = (t) => (t.photo && t.tint) || t.bg2 || t.bg;
 
 /** Text on a card. Cards are solid and keep the look's own color, whatever photo and overlay lie behind them. */
 const onCard = (t) => (contrast(t.fg, t.bg) >= 4.5 ? t.fg : inkOn(t.bg));
 
-/** Background and text colour for a block, the menu button or the footer. */
+/** Background and text color for a block, the menu button or the footer. */
 function paint(bg, color, t) {
   const fill = bg === 'card' ? 'var(--card)' : bg === 'accent' ? t.accent : bg;
   const ink = color === 'accent' ? (bg === 'card' && contrast(t.accent, t.bg) < 1.5 ? inkOn(t.bg) : t.accent) : color || (bg === 'card' ? onCard(t) : '') || (bg === 'accent' ? inkOn(t.accent) : bg.startsWith('#') ? inkOn(bg) : '');
@@ -35,7 +35,7 @@ const linkAttrs = (url) => {
 /** An <a> when there is somewhere to go, otherwise a plain element. */
 const link = (url, cls, inner, extra = '') => {
   const a = linkAttrs(url);
-  return a ? `<a class="${cls}"${a}${extra}>${inner}</a>` : `<div class="${cls}"${extra}>${inner}</div>`;
+  return a ? `<a class="${cls}"${a}${extra}>${inner}</a>` : `<div class="${cls}"${extra && ` role="img"${extra}`}>${inner}</div>`;
 };
 
 const img = (site, k, alt = '', cls = '') => `<img${cls ? ` class="${cls}"` : ''} src="${esc(site.assets[k])}" alt="${esc(alt)}" draggable="false">`;
@@ -44,8 +44,8 @@ const empty = (ic, label, edit) => (edit ? `<div class="ph">${icon(ic)}<span>${l
 /** Text split into paragraphs wherever a line was left empty. */
 const paras = (text) => text.split(/\n[^\S\n]*\n\s*/).filter((p) => p.trim()).map((p) => `<p>${esc(p)}</p>`).join('');
 
-/** Colour for marks and buttons inside a block: the accent, unless it would vanish on the block's background. */
-function markColour(b, t) {
+/** Color for marks and buttons inside a block: the accent, unless it would vanish on the block's background. */
+function markColor(b, t) {
   const under = b.bg === 'accent' ? t.accent : b.bg.startsWith('#') ? b.bg : b.bg === 'card' ? t.bg : backing(t);
   const c = contrast(t.accent, under) < 1.5 ? inkOn(under) : t.accent;
   return { c, under, css: `--c:${c};--on-c:${inkOn(c)}` };
@@ -64,13 +64,13 @@ function eventsInner(b, site, edit) {
   const go = (url, text) => { const a = linkAttrs(url); return a ? `<a class="go-b"${a}>${esc(text)}</a>` : ''; };
   const links = go(b.url, b.book.trim() || 'Book a time') + go(googleUrl(b.gcal), b.gbook.trim() || 'View Google Calendar');
   if (!list && !links) return empty('calendar', 'Add events', edit);
-  return `<div class="t al-left va-top"><div class="fitme acc evs" style="${markColour(b, site.theme).css}">${list}${links}</div></div>`;
+  return `<div class="t al-left va-top"><div class="fitme acc evs" style="${markColor(b, site.theme).css}">${list}${links}</div></div>`;
 }
 
-// Slice colours, in fixed order; checked for colour-blind readers on light and dark pages.
+// Slice colors, in fixed order; checked for color-blind readers on light and dark pages.
 const SLICES = { light: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'], dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'] };
 function chartInner(b, site, edit) {
-  const rows = chartRows(b), { c, under, css } = markColour(b, site.theme), f = (v) => +v.toFixed(2);
+  const rows = chartRows(b), { c, under, css } = markColor(b, site.theme), f = (v) => +v.toFixed(2);
   if (!rows.length) return empty('chart', 'Add numbers', edit);
   const lo = Math.min(0, ...rows.map((r) => r.n)), hi = Math.max(0, ...rows.map((r) => r.n)), span = hi - lo || 1;
   const from = (v) => f(((Math.min(v, 0) - lo) / span) * 100), size = (v) => f((Math.abs(v) / span) * 100);
@@ -163,9 +163,9 @@ const socialRow = (list, cls) => (list.length
 
 const row = ([ic, name, value, u]) => `<a class="mi"${linkAttrs(u)}>${icon(ic)}<span>${name}<small>${/^https?:/i.test(value) ? 'Open map' : esc(value.replace(/^(mailto|tel):/i, ''))}</small></span></a>`;
 /** The drop-down, always in this order: location, social media, then links. Empty ones are left out. */
-function menuItems(m) {
+export function menuItems(m) {
   return places(m).map(row).join('') + socialRow(socials(m), 'soc')
-    + m.links.filter((l) => l.text && cleanUrl(l.url)).map((l) => `<a class="mi"${linkAttrs(l.url)}><span>${esc(l.text)}</span></a>`).join('');
+    + m.links.filter((l) => cleanUrl(l.url)).map((l) => `<a class="mi"${linkAttrs(l.url)}><span>${esc(l.text.trim() || cleanUrl(l.url).replace(/^(https?:\/\/(www\.)?|mailto:|tel:|sms:)|\/$/g, ''))}</span></a>`).join('');
 }
 /** Every way to get in touch as one list, for paper. */
 export const contactList = (m) => direct(m).map(row).join('') + (m.looks.links.on ? menuItems(m) : '');
@@ -211,7 +211,7 @@ export function footerInner(site) {
   return `<div class="ft al-${f.align}${f.line ? ' ft-line' : ''}" style="${css}"><p>${esc(f.text.trim() ? f.text : 'The end')}</p></div>`;
 }
 
-/** The background photo with its colour overlay. It stays put while the page scrolls. */
+/** The background photo with its color overlay. It stays put while the page scrolls. */
 export function backdrop(site) {
   const t = site.theme, src = t.photo && site.assets[t.photo];
   if (!src) return '';

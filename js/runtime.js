@@ -1,8 +1,8 @@
 // Behaviour for a finished site: menu, slideshows, photo viewer, videos. It has no
 // imports because exported files carry a copy of it inline.
 (() => {
-  if (window.__fourby) return;
-  window.__fourby = true;
+  if (window.__page) return;
+  window.__page = true;
   const live = (el) => el && !el.closest('[data-editing]');
   // Menus open by themselves (<details>); this only closes them again.
   const closeMenus = (except) => document.querySelectorAll('details.drop[open]').forEach((d) => { if (d !== except) d.open = false; });
@@ -13,6 +13,7 @@
     const box = document.createElement('div');
     box.className = 'zoom';
     box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
     box.setAttribute('aria-label', 'Photo');
     const track = document.createElement('div');
     imgs.forEach((im) => { const c = document.createElement('div'); c.append(im.cloneNode()); track.append(c); });
@@ -33,13 +34,18 @@
   };
 
   // iPhones play a video held in memory far more reliably than one written out in the page.
-  const videos = () => document.querySelectorAll('video[data-k][src^="data:"]').forEach((v) => {
-    if (!live(v)) return;
-    const cut = v.src.indexOf(','), type = v.src.slice(5, v.src.indexOf(';'));
-    const s = atob(v.src.slice(cut + 1)), bytes = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
-    v.src = URL.createObjectURL(new Blob([bytes], { type }));
-  });
+  let held = [];
+  const videos = () => {
+    held = held.filter(([v, u]) => v.isConnected || URL.revokeObjectURL(u)); // let go of videos no longer on screen
+    document.querySelectorAll('video[data-k][src^="data:"]').forEach((v) => {
+      if (!live(v)) return;
+      const cut = v.src.indexOf(','), type = v.src.slice(5, v.src.indexOf(';'));
+      const s = atob(v.src.slice(cut + 1)), bytes = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+      v.src = URL.createObjectURL(new Blob([bytes], { type }));
+      held.push([v, v.src]);
+    });
+  };
   document.addEventListener('page:shown', videos);
   videos();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', videos);
@@ -69,6 +75,7 @@
   const hold = (e) => { const s = e.target.closest?.('[data-slides]'); if (s) s.dataset.held = '1'; };
   document.addEventListener('touchstart', hold, { passive: true });
   document.addEventListener('mousedown', hold);
+  document.addEventListener('focusin', hold);
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     setInterval(() => document.querySelectorAll('[data-auto]:not([data-held]) .sl-t').forEach((t) => {
       if (!live(t) || document.hidden) return;

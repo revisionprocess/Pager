@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { addRowBelow, place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
 import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
 import { videoLink, isVideo, nextName, endAt, eventsInOrder, googleUrl, chartRows } from '../js/model.js';
-import { contactList, renderSite } from '../js/render.js';
+import { published } from '../js/model.js';
+import { contactList, menuItems, renderSite } from '../js/render.js';
+import { forget } from '../js/images.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
 const at = (bs, id) => { const b = bs.find((k) => k.id === id); return [b.x, b.y, b.w, b.h]; };
@@ -217,4 +219,39 @@ test('video links are recognized, and only real videos are kept', () => {
   const s = clean({ assets: { v: big, bad: 'data:video/mp4;base64,"x' }, blocks: [{ type: 'video', w: 4, h: 2, src: 'v' }, { type: 'video', y: 2, w: 4, src: 'bad' }, { type: 'video', y: 3, w: 4, link: `https://youtu.be/${id}`, title: '"><b>' }] });
   assert.deepEqual(Object.keys(s.assets), ['v']);
   const html = renderSite(s); assert.equal(html.match(/<video/g).length, 1); assert.equal(html.match(/data-embed/g).length, 1); assert.ok(!html.includes('"><b>'));
+});
+
+test('damaged saves always open, and never as working markup', () => {
+  let seed = 11;
+  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const junk = [null, undefined, 0, -1, 1e9, NaN, '', '"><img src=x onerror=1>', [], {}, [null], true];
+  const spoil = (o) => { if (o && typeof o === 'object') for (const k of Object.keys(o)) { if (!rnd(12)) o[k] = junk[rnd(junk.length)]; else spoil(o[k]); } return o; };
+  const base = newCard();
+  base.blocks = ['text', 'image', 'video', 'button', 'gallery', 'slides', 'list', 'accordion', 'prices', 'calendar', 'chart', 'icon', 'divider'].map((type, y) => ({ id: `b${y}`, type, x: 0, y, w: 4, h: 1 }));
+  for (let i = 0; i < 1500; i++) assert.doesNotMatch(renderSite(clean({ ...spoil(structuredClone(base)), v: rnd(8) })), /<img src=x/);
+  for (const bad of [null, 5, 'x', [], { blocks: 5 }, { theme: null }, { header: 'x' }]) assert.ok(clean(bad).id);
+});
+test('saved pages leave out what is switched off or unfinished', () => {
+  const s = newCard();
+  Object.assign(s.header.menu, { phone: '555 867 5309', email: 'me@example.com', place: '12 Hidden St' });
+  s.header.menu.looks.phone.on = false; s.header.menu.looks.links.on = false;
+  s.footer = { ...s.footer, on: false, text: 'Secret footer' };
+  s.cta = { ...s.cta, text: 'Draft words', url: '' };
+  const out = JSON.stringify(published(s));
+  for (const gone of ['867', 'Hidden', 'Secret', 'Draft']) assert.ok(!out.includes(gone), gone);
+  assert.ok(out.includes('me@example.com'));
+  assert.equal(s.header.menu.phone, '555 867 5309', 'the original is untouched');
+});
+test('a link without a name shows its address', () => {
+  const m = newCard().header.menu;
+  m.links[0] = { text: '', url: 'https://www.myshop.com/' };
+  assert.match(menuItems(m), /<span>myshop\.com<\/span>/);
+});
+test('videos lose the place they were filmed, and nothing moves', () => {
+  const box = (kind, ...inside) => { const b = Buffer.concat(inside), h = Buffer.alloc(8); h.writeUInt32BE(b.length + 8); h.write(kind, 4); return Buffer.concat([h, b]); };
+  const film = box('moov', box('mvhd', Buffer.from('keep')), box('udta', Buffer.from('+45.5-122.6')), box('trak', box('meta', Buffer.from('+45.5')), box('mdia', Buffer.from('meta'))));
+  const out = Buffer.from(forget(new Uint8Array(film)));
+  assert.equal(out.length, film.length);
+  assert.ok(!out.includes('+45.5') && out.includes('keep') && out.includes('mdiameta'));
+  assert.equal(forget(new Uint8Array([0, 0, 0, 0, 1, 2, 3, 4, 5])).length, 9, 'odd files are left alone');
 });

@@ -67,7 +67,7 @@ export function setHeight(blocks, id, h) {
   return h < b.h ? collapse(out, b.y + h, b.y + b.h) : out;
 }
 
-/** Add a new block, narrowing it to the free space beside its neighbours. */
+/** Add a new block, narrowing it to the free space beside its neighbors. */
 export function insert(blocks, block, minW = 1) {
   const r = clampRect(block);
   let w = Math.max(minW, Math.min(r.w, COLS - r.x));

@@ -1,12 +1,12 @@
 // Drives the real editor on an emulated phone with real touch events.
 // Run: python3 -m http.server 8123 &  then  node tests/phone.e2e.cjs [screenshot-folder]
-// The parts are independent: set PART to journey, page, features or blocks to run them side by side.
+// The parts are independent: set PART to journey, page, features, blocks or safety to run them side by side.
 const { chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const URL0 = process.env.URL || 'http://localhost:8123/';
 const out = process.argv[2];
-const part = process.env.PART; // 'journey', 'page', 'features' or 'blocks'; all when unset
+const part = process.env.PART; // 'journey', 'page', 'features', 'blocks' or 'safety'; all when unset
 let page0, errs;
 
 (async () => {
@@ -507,6 +507,38 @@ let page0, errs;
     // Dark look, then Preview.
     await p.locator('#dock').getByText('Style').tap(); await p.waitForTimeout(300); await on.locator('.themes button').nth(1).tap(); await done();
     await p.locator('#dock').getByText('Preview').tap(); await p.waitForTimeout(400); await p.locator('#view').getByText('Open house').tap(); if (out) await p.screenshot({ path: `${out}/67-preview.png`, fullPage: true });
+  }
+  if (!part || part === 'safety') {
+    // Nobody loses work: each of these once did, or could have.
+    await p.goto(URL0); await p.waitForTimeout(400);
+    const on = p.locator('.sheet.on'), h1 = p.locator('#canvas h1'), done = async () => { await on.locator('.txt').tap(); await p.waitForTimeout(330); };
+    const title = async (pg, words) => {
+      await pg.locator('#canvas h1').tap(); await pg.waitForTimeout(200); await pg.locator('#canvas h1').tap(); await pg.waitForTimeout(350);
+      await pg.locator('.sheet.on textarea').fill(words); await pg.locator('.sheet.on .txt').tap(); await pg.waitForTimeout(330);
+      await pg.locator('#dock').getByText('Done', { exact: true }).tap(); await pg.waitForTimeout(700);
+    };
+    await title(p, 'One');
+    // The same page open in two tabs: the first picks up what the second saved.
+    const q = await ctx.newPage(); await q.goto(URL0); await q.waitForTimeout(400); await title(q, 'Two'); await q.close();
+    await p.bringToFront(); await p.waitForTimeout(400); assert.equal(await h1.textContent(), 'Two');
+    // The phone's Back button leaves Preview, not the app.
+    await p.locator('#dock').getByText('Preview').tap(); await p.waitForTimeout(400); await p.goBack(); await p.waitForTimeout(300);
+    assert.ok(await p.locator('#editor').isVisible() && !(await p.locator('#view').isVisible())); assert.equal(await h1.textContent(), 'Two');
+    // An event whose date was cleared is still there to finish.
+    await p.locator('#dock').getByText('Add').tap(); await p.waitForTimeout(350); await p.locator('.tiles').getByText('Events').tap(); await p.waitForTimeout(400);
+    await on.getByRole('button', { name: 'Add event' }).tap(); await on.getByLabel('Event title').fill('Party'); await on.getByLabel('Date', { exact: true }).fill(''); await done();
+    await p.locator('#dock').getByText('Edit').tap(); await p.waitForTimeout(350); assert.equal(await on.getByLabel('Event title').inputValue(), 'Party'); await done();
+    // A sheet over the page keeps the keyboard inside it.
+    await p.locator('.name').tap(); await p.waitForTimeout(400);
+    assert.equal(await p.evaluate(() => document.querySelector('#editor').inert), true);
+    // Deleting straight after renaming doesn't bring the page back.
+    p.once('dialog', (d) => d.accept()); await on.getByLabel('Name of this page').fill('Zed');
+    await p.evaluate(() => [...document.querySelectorAll('.sheet.on .item button')].find((b) => /^Delete/.test(b.getAttribute('aria-label'))).click());
+    await p.waitForTimeout(900); assert.ok(!(await on.locator('.item b').allTextContents()).includes('Zed')); await done();
+    assert.equal(await p.evaluate(() => document.querySelector('#editor').inert), false);
+    // A damaged page still opens to something usable.
+    await p.evaluate(async () => { const s = await import('./js/store.js'); await s.put({ id: 'bad', v: 6, name: {}, updated: 9e15, theme: 5, header: { menu: 7 }, blocks: [null, 5, { type: 'text', text: {} }], assets: 'x' }); localStorage.setItem('fourby:last', 'bad'); });
+    await p.reload(); await p.waitForTimeout(500); assert.ok(await p.locator('#dock button').count() > 3);
   }
   assert.deepEqual(errors, []);
   console.log(`phone run passed (${part || 'all'})`);
