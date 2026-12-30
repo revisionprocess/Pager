@@ -1,11 +1,13 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
 import { place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
-import { TYPES, THEMES, FONTS, TEMPLATES, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
 import { blockInner, blockStyle, headerInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
-import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, swatches, rowsEditor } from './ui.js';
+import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
 import { pick, importFile } from './images.js';
-import { makeLink, makeFile, readFile, unpack, COMFORTABLE } from './share.js';
+import { makeLink, makeFile, readFile, unpack, slug, COMFORTABLE } from './share.js';
+import { makePdf } from './pdf.js';
+import { VERSION, newer, update } from './version.js';
 import * as store from './store.js';
 
 let site, sel = null, undo = [], redo = [], lastKey = null, page, grid;
@@ -13,7 +15,7 @@ const block = (id = sel) => site.blocks.find((b) => b.id === id);
 const ic = (n) => h('span', { className: 'i', html: icon(n) });
 
 /* ---------- state ---------- */
-const snap = () => JSON.stringify({ name: site.name, theme: site.theme, header: site.header, footer: site.footer, blocks: site.blocks });
+const snap = () => JSON.stringify({ name: site.name, theme: site.theme, header: site.header, footer: site.footer, end: site.end, blocks: site.blocks });
 
 /** Every edit goes through here. Edits sharing a `key` (typing) undo as one step. */
 function change(fn, key = null) {
@@ -43,7 +45,7 @@ let saveT, warned;
 async function flush() {
   clearTimeout(saveT); saveT = null;
   try { await store.put({ ...site, updated: Date.now() }); } catch {
-    if (!warned) toast("This browser isn't saving your work. Use Share to keep a copy.");
+    if (!warned) toast("This browser isn't saving your work. Use Publish to keep a copy.");
     warned = true;
   }
 }
@@ -54,6 +56,7 @@ document.addEventListener('visibilitychange', () => document.hidden && saveT && 
 async function open(next) {
   if (saveT) await flush();
   site = clean(next);
+  if (next.pub?.url) site.pub = next.pub;
   const use = usedAssets(site); // photos no longer used are dropped on open, so undo stays safe while editing
   for (const k of Object.keys(site.assets)) if (!(k in use)) delete site.assets[k];
   undo = []; redo = []; lastKey = null; sel = null;
@@ -69,12 +72,13 @@ const setHTML = (el, html) => { if (el._html !== html) { el.innerHTML = html; el
 
 function draw(blocks = site.blocks) {
   if (!$('#canvas .site')) {
-    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="tip"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div>';
+    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="endbar" role="slider" tabindex="0" aria-label="Page length in rows"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div><div class="tip">Hold a block to move it. Drag the dashed line to set where your page ends.</div>';
     page = $('#canvas .page'); grid = $('#canvas .grid');
     grid.addEventListener('pointerdown', down);
     grid.addEventListener('click', () => { const d = tapped; tapped = null; if (d) tap(d); });
     grid.addEventListener('contextmenu', (e) => e.preventDefault());
     $('.head', page).addEventListener('click', (e) => (e.target.closest('.mbtn') ? menuSheet() : logoSheet()));
+    endbar($('.endbar', page));
     $('.foot', page).addEventListener('click', footerSheet);
     $('.foot', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet());
   }
@@ -82,7 +86,7 @@ function draw(blocks = site.blocks) {
   if (root._css !== css) { root.setAttribute('style', css); root._css = css; }
   setHTML($('.head', page), headerInner(site, true, menuShown) || `<div class="hd">${icon('camera')}</div>`);
 
-  setHTML($('.foot', page), footerInner(site, true));
+  setHTML($('.foot', page), footerInner(site));
   setHTML($('.back', root), backdrop(site));
 
   const old = new Map([...grid.querySelectorAll('.b')].map((el) => [el.dataset.id, el]));
@@ -105,8 +109,12 @@ function draw(blocks = site.blocks) {
     else if (b.id !== sel) rz?.remove();
   }
   old.forEach((el) => el.remove());
-  grid.style.setProperty('--rows', Math.max(rows(blocks) + 3, 5));
-  $('.tip', page).textContent = 'Tap an empty square to add something. Hold a block to move it.';
+  // While a block is in hand there is always a free row below to drop it in.
+  const n = Math.max(rows(blocks), site.end, g?.mode ? rows(g.now) + 1 : 1);
+  grid.style.setProperty('--rows', n);
+  const bar = $('.endbar', page);
+  bar.setAttribute('aria-valuenow', n);
+  setHTML(bar, `${icon('chevron-up')}<span>${bar.classList.contains('on') ? `${n} row${n === 1 ? '' : 's'}` : 'Page ends here'}</span>${icon('chevron-down')}`);
   chrome();
 }
 
@@ -115,7 +123,7 @@ function chrome() {
     h('button', { type: 'button', className: 'name', onclick: sitesSheet, 'aria-label': `${site.name}. My sites` }, h('span', {}, site.name), ic('chevron-down')),
     h('button', { type: 'button', className: 'ib', 'aria-label': 'Undo', disabled: !undo.length, onclick: () => travel(undo, redo) }, ic('undo-2')),
     h('button', { type: 'button', className: 'ib', 'aria-label': 'Redo', disabled: !redo.length, onclick: () => travel(redo, undo) }, ic('redo-2')),
-    h('button', { type: 'button', className: 'share', onclick: shareSheet }, 'Share')));
+    h('button', { type: 'button', className: 'share', onclick: publishSheet }, 'Publish')));
   const btn = (i, label, onclick, className = '') => h('button', { type: 'button', className, onclick }, ic(i), label);
   $('#dock').replaceChildren(...(sel ? [
     btn('pencil', 'Edit', () => editSheet(), 'main'),
@@ -127,6 +135,7 @@ function chrome() {
     btn('plus', 'Add', () => addSheet(), 'main'),
     btn('palette', 'Style', styleSheet),
     btn('menu', 'Menu', menuSheet),
+    btn('rectangle-horizontal', 'Footer', footerSheet),
     btn('play', 'Preview', preview),
   ]));
 }
@@ -166,6 +175,34 @@ const refit = (key) => site.blocks.filter((b) => 'auto' in b).forEach((b) => {
   const el = grid.querySelector(`[data-id="${b.id}"] .fitme`);
   if (el && el.offsetHeight > was * cell() - 2) { autofit(b.id, key); block(b.id).auto = auto; }
 });
+
+/* ---------- where the page ends ---------- */
+function endbar(bar) {
+  let d = null;
+  const set = (n) => change(() => { site.end = Math.max(rows(site.blocks), 1, n); }, 'end');
+  const track = () => set(d.n + Math.round((d.y - d.y0 + scrollY - d.sy) / cell()));
+  const roll = () => {
+    if (!d) return;
+    const dy = d.y - d.y0, v = d.y > innerHeight - 110 && dy > 10 ? 6 : d.y < 110 && dy < -10 ? -6 : 0;
+    if (v) { scrollBy(0, v); track(); }
+    requestAnimationFrame(roll);
+  };
+  bar.addEventListener('pointerdown', (e) => {
+    if (sel) select(null);
+    lastKey = null;
+    d = { n: Math.max(pageRows(site), 1), y0: e.clientY, y: e.clientY, sy: scrollY };
+    bar.setPointerCapture(e.pointerId);
+    // Hold the scroll height: a page that shrinks mid-drag would slide out from under the finger.
+    $('#canvas').style.minHeight = `${$('#canvas').offsetHeight}px`;
+    bar.classList.add('on'); draw();
+    requestAnimationFrame(roll);
+  });
+  bar.addEventListener('pointermove', (e) => { if (d) { d.y = e.clientY; track(); } });
+  const stop = () => { if (!d) return; d = null; lastKey = null; bar.classList.remove('on'); $('#canvas').style.minHeight = ''; draw(); };
+  bar.addEventListener('pointerup', stop);
+  bar.addEventListener('pointercancel', stop);
+  bar.addEventListener('keydown', (e) => { const v = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (v) { e.preventDefault(); set(pageRows(site) + v); } });
+}
 
 /* ---------- touch ---------- */
 let g = null; // the gesture in progress
@@ -312,8 +349,7 @@ function addSheet(at) {
       tile('Title', 'heading-1', () => add('text', { style: 'h1' })),
       tile('Heading', 'heading-2', () => add('text', { style: 'h2' })),
       tile('Text', 'type', () => add('text')),
-      ...['image', 'gallery', 'slides', 'button', 'list', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t))),
-      tile('Footer', 'rectangle-horizontal', footerSheet)),
+      ...['image', 'gallery', 'slides', 'button', 'list', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
   });
 }
 
@@ -382,7 +418,7 @@ function editSheet(focus) {
     ],
     icon: () => [linkField(b.url, set('url')), seg('Look', [['plain', 'Plain'], ['soft', 'Soft'], ['solid', 'Solid']], b.look, set('look')), iconPicker('Icon', b.icon, set('icon'))],
     divider: () => [seg('Look', [['line', 'Line'], ['dashed', 'Dashed'], ['dots', 'Dots'], ['space', 'Blank']], b.look, set('look')),
-      slider('Thickness', b.thick, 1, 24, '', set('thick')), inkSwatches('Line color', b.color, set('color'))],
+      slider('Thickness', b.thick, 1, 40, '', set('thick')), inkSwatches('Line color', b.color, set('color'))],
   };
   const size = (k, lo, hi) => stepper(k === 'w' ? 'Squares wide' : 'Squares tall', b[k], lo, hi, (v) => {
     change(() => {
@@ -421,10 +457,6 @@ function logoSheet() {
   scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-const nameOf = (b) => {
-  const s = (b.text || '').trim().split('\n')[0];
-  return s ? `“${s.slice(0, 26)}${s.length > 26 ? '…' : ''}”` : `${TYPES[b.type].label} in row ${b.y + 1}`;
-};
 const inkSwatches = (label, value, on) => swatches(label, [['', 'Automatic', ''], ['accent', 'Accent', site.theme.accent], ['#ffffff', 'White', '#ffffff'], ['#1f1f1e', 'Black', '#1f1f1e']], value, on);
 const fillSwatches = (label, value, on) => {
   const t = site.theme;
@@ -432,61 +464,59 @@ const fillSwatches = (label, value, on) => {
 };
 
 let menuShown = false; // the drop-down is held open on the canvas while it is being edited
+let menuTab = 'items';
 function menuSheet() {
   select(null);
-  const m = site.header.menu;
   const set = (k) => (v) => change(() => { site.header = { ...site.header, menu: { ...site.header.menu, [k]: v } }; }, `menu.${k}`);
   const setSocial = (k) => (v) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, social: { ...now.social, [k]: v } } }; }, `menu.${k}`);
   const setLink = (i, patch) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, links: now.links.map((l, n) => (n === i ? { ...l, ...patch } : l)) } }; }, `menu.link${i}`);
   const bad = (make, msg) => (v) => (v.trim() && !make(v) ? msg : '');
   const plain = { autocapitalize: 'none', spellcheck: false };
-  const spots = site.blocks.filter((b) => b.type !== 'divider').sort((a, b) => a.y - b.y || a.x - b.x);
   const linkRow = (l, i) => {
     const name = `Link ${String.fromCharCode(65 + i)}`;
-    const url = h('input', { type: 'text', value: l.url, placeholder: 'Website, email or phone', 'aria-label': `${name} address`, inputMode: 'url', autocomplete: 'off', ...plain, oninput: (e) => setLink(i, { url: e.target.value }), onblur: (e) => { note.textContent = linkCheck(e.target.value); } });
     const note = h('div', { className: 'note bad' });
-    const goes = h('select', { 'aria-label': `${name} goes to`, onchange: (e) => { setLink(i, { to: e.target.value }); url.hidden = !!e.target.value; } },
-      h('option', { value: '' }, 'Open a link'), ...spots.map((b) => h('option', { value: b.id }, `Jump to ${nameOf(b)}`)));
-    goes.value = spots.some((b) => b.id === l.to) ? l.to : '';
-    url.hidden = !!goes.value;
-    return group(name, h('input', { type: 'text', value: l.text, placeholder: 'Name', 'aria-label': `${name} name`, oninput: (e) => setLink(i, { text: e.target.value }) }), goes, url, note);
+    const input = (k, what, placeholder, more) => h('input', { type: 'text', value: l[k], placeholder, 'aria-label': `${name} ${what}`, autocomplete: 'off', oninput: (e) => setLink(i, { [k]: e.target.value }), ...more });
+    return group(name, input('text', 'name', 'Name, like My shop'),
+      input('url', 'address', 'Website address', { inputMode: 'url', ...plain, onblur: (e) => { note.textContent = linkCheck(e.target.value); } }), note);
   };
-  const choices = [...new Set([...MENU_ICONS, ...PICKABLE])];
+  const items = (m) => [
+    h('div', { className: 'note' }, 'Everything here is optional. Anything left empty is not shown.'),
+    field('1. Phone', m.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') }),
+    field('2. Email', m.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') }),
+    field('3. Location', m.place, set('place'), { type: 'text', placeholder: 'Address or map link' }),
+    section('4. Social media'),
+    ...SOCIALS.map(([k, name]) => field(name, m.social[k], setSocial(k), { type: 'text', placeholder: '@username or link', ...plain, check: bad((v) => socialUrl(k, v), 'Use a username or a full link') })),
+    section('5 to 7. Links'),
+    ...m.links.map(linkRow)];
+  const look = (m) => [
+    iconPicker('Icon', m.icon, set('icon'), false, [...new Set([...MENU_ICONS, ...PICKABLE])]),
+    fillSwatches('Square color', m.bg, set('bg')),
+    inkSwatches('Icon color', m.color, set('color')),
+    seg('Size', [['cell', 'Full square'], ['small', 'Small']], m.size, set('size')),
+    seg('Shape', [['theme', 'Match style'], ['circle', 'Circle'], ['square', 'Square']], m.shape, set('shape'))];
   sheet({
     title: 'Menu', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); }, body: h('div', { style: 'display:contents' },
-      h('div', { className: 'note' }, 'Everything here is optional. Anything left empty is not shown.'),
-      field('Phone', m.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') }),
-      field('Email', m.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') }),
-      field('Location', m.place, set('place'), { type: 'text', placeholder: 'Address or map link' }),
-      section('Social media'),
-      ...SOCIALS.map(([k, name]) => field(name, m.social[k], setSocial(k), { type: 'text', placeholder: '@username or link', ...plain, check: bad((v) => socialUrl(k, v), 'Use a username or a full link') })),
-      section('Links'),
-      ...m.links.map(linkRow),
-      section('Menu button'),
-      fillSwatches('Background', m.bg, set('bg')),
-      inkSwatches('Icon color', m.color, set('color')),
-      seg('Size', [['small', 'Small'], ['cell', 'Full square']], m.size, set('size')),
-      seg('Shape', [['circle', 'Circle'], ['theme', 'Match style'], ['square', 'Square']], m.shape, set('shape')),
-      iconPicker('Icon', m.icon, set('icon'), false, choices)),
+      tabbed('Menu parts', [['items', 'Items', () => {
+        const now = site.header.menu; // read again: this tab can be left and reopened
+        return items(now);
+      }], ['button', 'Button', () => look(site.header.menu)]], menuTab, (k) => { menuTab = k; })),
   });
   menuShown = true;
   draw();
   scrollTo({ top: 0, behavior: 'smooth' });
 }
-
 function footerSheet() {
   select(null);
   const f = site.footer, set = (k) => (v) => change(() => { site.footer = { ...site.footer, [k]: v }; }, `footer.${k}`);
   sheet({
     title: 'Footer', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      field('Text', f.text, set('text'), { area: true, placeholder: 'Your name, hours, address…' }),
+      field('Text', f.text, set('text'), { area: true, placeholder: `${site.name} (add hours, address, anything)` }),
       toggle('Show contact and social icons', f.contacts, set('contacts')),
       h('div', { className: 'note' }, 'Icons come from what you fill in under Menu.'),
       seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('align')),
       toggle('Line above', f.line, set('line')),
       fillSwatches('Background', f.bg, set('bg')),
-      inkSwatches('Text color', f.color, set('color')),
-      h('button', { type: 'button', className: 'line red', onclick: () => { change(() => { site.footer = { ...site.footer, text: '', contacts: false }; }); closeSheet(); } }, ic('trash-2'), 'Remove footer')),
+      inkSwatches('Text color', f.color, set('color'))),
   });
   requestAnimationFrame(() => scrollBy({ top: $('.foot', page).getBoundingClientRect().top - innerHeight * 0.2, behavior: 'smooth' }));
 }
@@ -497,9 +527,9 @@ function legible(t) {
   return { ...t, fg: contrast(t.fg, back) < 3 ? ink : t.fg, accent: contrast(t.accent, back) < 1.5 ? ink : t.accent };
 }
 
+let styleTab = 'looks';
 function styleSheet() {
   select(null);
-  const t = site.theme;
   const put = (patch, key) => change(() => { site.theme = { ...site.theme, ...patch }; }, key);
   const set = (k) => (v) => { put({ [k]: v }, `theme.${k}`); if (k === 'font') refit('theme.font'); };
   const photo = async () => {
@@ -509,25 +539,33 @@ function styleSheet() {
     put(legible({ ...now, photo: p.k, ...(now.photo ? {} : { tint: now.tint || '#000000', dim: now.dim || 50 }) }));
     styleSheet();
   };
+  const looks = () => [
+    h('div', { className: 'themes' }, THEMES.map((p) => h('button', {
+      type: 'button', style: `background:${p.bg2 ? `linear-gradient(${p.bg},${p.bg2})` : p.bg};color:${p.fg};font-family:${FONTS[p.font][1].replace(/"/g, "'")}`,
+      onclick: () => { const { photo: keep, tint, dim } = site.theme; put(legible({ ...p, photo: keep, tint, dim })); refit(); },
+    }, h('b', {}, 'Aa'), h('i', { style: `background:${p.accent}` }), p.name))),
+    seg('Font', Object.entries(FONTS).map(([k, [n]]) => [k, n]), site.theme.font, set('font')),
+    seg('Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']], site.theme.corners, set('corners')),
+    seg('Space between squares', [['none', 'None'], ['small', 'Small'], ['medium', 'Medium']], site.theme.spacing, set('spacing'))];
+  const backs = () => {
+    const now = site.theme, has = !!now.photo;
+    const over = h('div', { className: `grp${has ? '' : ' off'}`, inert: !has, style: 'gap:18px' },
+      slider('Overlay transparency', 100 - now.dim, 0, 100, '%', (v) => put({ dim: 100 - v, tint: site.theme.tint || '#000000' }, 'theme.dim'), has ? 'Slide right to see more of the photo, left to make text easier to read.' : 'Choose a photo first, then fade a color over it here.'),
+      swatches('Overlay color', [['#000000', 'Black', '#000000'], ['#ffffff', 'White', '#ffffff'], ['#0c2743', 'Navy', '#0c2743'], ['#4a1628', 'Wine', '#4a1628']], now.tint || '#000000', (v) => put(legible({ ...site.theme, tint: v }), 'theme.tint')));
+    return [
+      h('button', { type: 'button', className: has ? 'line' : 'big', onclick: photo }, ic('image'), has ? 'Replace photo' : 'Choose background photo'),
+      over,
+      has && h('button', { type: 'button', className: 'line', onclick: () => { put(legible({ ...site.theme, photo: '' })); styleSheet(); } }, 'Remove photo'),
+      !has && swatches('Background color', THEMES.slice(0, 5).map((p) => [p.bg, p.name, p.bg]), now.bg, set('bg')),
+      !has && swatches('Fade to', [['', 'No fade', '']], now.bg2, set('bg2'))];
+  };
+  const colors = () => [
+    swatches('Text', [['#1f1f1e', 'Black', '#1f1f1e'], ['#ffffff', 'White', '#ffffff']], site.theme.fg, set('fg')),
+    swatches('Accent', ['#1f1f1e', '#0b63ce', '#2b7a3d', '#c2255c', '#b4532a', '#ffd166'].map((c) => [c, c, c]), site.theme.accent, set('accent')),
+    h('div', { className: 'note' }, 'Accent is used for buttons and highlights. Each block can also have its own colors.')];
   sheet({
-    title: 'Style', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      h('div', { className: 'themes' }, THEMES.map((p) => h('button', {
-        type: 'button', style: `background:${p.bg2 ? `linear-gradient(${p.bg},${p.bg2})` : p.bg};color:${p.fg};font-family:${FONTS[p.font][1].replace(/"/g, "'")}`,
-        onclick: () => { const { photo: keep, tint, dim } = site.theme; put(legible({ ...p, photo: keep, tint, dim })); refit(); styleSheet(); },
-      }, h('b', {}, 'Aa'), h('i', { style: `background:${p.accent}` }), p.name))),
-      section('Background photo'),
-      h('button', { type: 'button', className: 'line', onclick: photo }, ic('image'), t.photo ? 'Replace photo' : 'Choose photo'),
-      t.photo && slider('Overlay strength', t.dim, 0, 100, '%', (v) => put({ dim: v, tint: site.theme.tint || '#000000' }, 'theme.dim'), 'Slide left to show more of the photo, right to make text easier to read.'),
-      t.photo && swatches('Overlay color', [['#000000', 'Black', '#000000'], ['#ffffff', 'White', '#ffffff'], ['#0c2743', 'Navy', '#0c2743'], ['#4a1628', 'Wine', '#4a1628']], t.tint || '#000000', (v) => put(legible({ ...site.theme, tint: v }), 'theme.tint')),
-      t.photo && h('button', { type: 'button', className: 'line', onclick: () => { put(legible({ ...site.theme, photo: '' })); styleSheet(); } }, 'Remove photo'),
-      section('Colors and type'),
-      seg('Font', Object.entries(FONTS).map(([k, [n]]) => [k, n]), t.font, set('font')),
-      !t.photo && swatches('Background', THEMES.slice(0, 5).map((p) => [p.bg, p.name, p.bg]), t.bg, set('bg')),
-      !t.photo && swatches('Fade to', [['', 'No fade', '']], t.bg2, set('bg2')),
-      swatches('Text', [['#1f1f1e', 'Black', '#1f1f1e'], ['#ffffff', 'White', '#ffffff']], t.fg, set('fg')),
-      swatches('Accent', ['#1f1f1e', '#0b63ce', '#2b7a3d', '#c2255c', '#b4532a', '#ffd166'].map((c) => [c, c, c]), t.accent, set('accent')),
-      seg('Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']], t.corners, set('corners')),
-      seg('Space between squares', [['none', 'None'], ['small', 'Small'], ['medium', 'Medium']], t.spacing, set('spacing'))),
+    title: 'Style', modal: false, onclose: () => { lastKey = null; },
+    body: tabbed('Style parts', [['looks', 'Looks', looks], ['back', 'Background', backs], ['colors', 'Colors', colors]], styleTab, (k) => { styleTab = k; lastKey = null; }),
   });
 }
 
@@ -538,20 +576,20 @@ async function sitesSheet() {
   try { list = (await store.all()).sort((a, b) => b.updated - a.updated); } catch { /* shown as empty */ }
   const row = (s) => h('div', { className: `item${s.id === site.id ? ' now' : ''}` },
     h('button', { type: 'button', onclick: () => { closeSheet(); if (s.id !== site.id) open(s); } }, ic('file-text'), h('span', { style: 'min-width:0' }, h('b', {}, s.name), h('small', {}, new Date(s.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })))),
-    iconBtn('copy', `Copy ${s.name}`, async () => { await store.put({ ...s, id: uid(), name: `${s.name} copy`, updated: Date.now() }); sitesSheet(); }),
+    iconBtn('copy', `Copy ${s.name}`, async () => { await store.put({ ...s, pub: null, id: uid(), name: `${s.name} copy`, updated: Date.now() }); sitesSheet(); }),
     iconBtn('trash-2', `Delete ${s.name}`, async () => {
       if (!confirm(`Delete “${s.name}” from this phone? This can't be undone.`)) return;
       await store.del(s.id);
-      if (s.id === site.id) { const [n] = list.filter((k) => k.id !== s.id); await open(n || TEMPLATES.card.make()); if (!n) save(); }
+      if (s.id === site.id) { const [n] = list.filter((k) => k.id !== s.id); await open(n || newCard()); if (!n) save(); }
       sitesSheet();
     }));
   sheet({
     title: 'My sites', body: h('div', { style: 'display:contents' },
       field('Name of this site', site.name, (v) => change(() => { site.name = v || 'My site'; }, 'name'), { maxLength: 80 }),
       h('div', { className: 'items' }, list.map(row)),
-      h('button', { type: 'button', className: 'big', onclick: () => newSheet() }, ic('plus'), 'New site'),
+      h('button', { type: 'button', className: 'big', onclick: async () => { closeSheet(); await open(newCard()); save(); } }, ic('plus'), 'New site'),
       h('button', { type: 'button', className: 'line', onclick: openFile }, ic('upload'), 'Open a saved site file'),
-      h('div', { className: 'note' }, 'Sites are kept in this browser, on this device only.')),
+      h('div', { className: 'note' }, 'Sites are kept in this browser, on this device only.', h('br'), `Version ${VERSION}`)),
   });
 }
 async function openFile() {
@@ -565,49 +603,87 @@ async function openFile() {
     save();
   } catch { toast("That file wasn't made with Fourby."); }
 }
-function newSheet(first) {
-  sheet({
-    title: first ? 'Build a site on your phone' : 'New site', done: first ? 'Skip' : 'Cancel', body: h('div', { style: 'display:contents' },
-      first && h('div', { className: 'note', style: 'font-size:15px' }, 'Four squares wide, as tall as you like. Pick a starting point; you can change everything.'),
-      h('div', { className: 'items' }, Object.values(TEMPLATES).map((t) => h('div', { className: 'item' },
-        h('button', { type: 'button', onclick: async () => { closeSheet(); await open(t.make()); save(); } }, ic(t.icon), h('span', {}, h('b', {}, t.label), h('small', {}, t.note))))))),
-  });
+/* ---------- publish ---------- */
+/** Things a visitor would notice are unfinished. */
+function unfinished() {
+  const m = site.header.menu, out = [];
+  if (site.blocks.some((b) => b.type === 'text' && /^(Your name|Say what you do in a sentence)/.test(b.text))) out.push('Some sample text is still there.');
+  if (site.blocks.some(needsPhotos)) out.push("A photo spot is empty, so it won't show.");
+  site.blocks.filter((b) => b.type === 'button' && !cleanUrl(b.url)).forEach((b) => out.push(`The button “${b.text || b.icon}” has no link.`));
+  if (![m.phone, m.email, m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("The menu is empty, so it won't show.");
+  return out;
+}
+const stamp = () => { const s = snap(); let n = 5381; for (let i = 0; i < s.length; i++) n = ((n * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}.${n}`; };
+
+/** Hand a file to the phone's share sheet, or download it. */
+async function deliver(make) {
+  let f;
+  try { f = await make(); } catch { return toast("Couldn't make the file. Check your connection and try again."); }
+  if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer: coarse)').matches) {
+    try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = h('a', { href: URL.createObjectURL(f), download: f.name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-async function shareSheet() {
-  select(null);
-  const box = h('div', { className: 'grp' }, h('div', { className: 'linkbox' }, 'Making your link…'));
-  const file = h('button', { type: 'button', className: 'line', onclick: saveFile }, ic('download'), 'Save as a web page file');
-  sheet({
-    title: 'Share', body: h('div', { style: 'display:contents' }, box,
-      group('Full quality', file, h('div', { className: 'note' }, 'One file with sharp photos. Send it, host it anywhere, or open it here later to keep editing.'))),
-  });
-  try {
-    const { url, photos } = await makeLink(site);
-    const copy = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link', url); } };
-    const send = () => navigator.share({ title: site.name, url }).catch((e) => e.name !== 'AbortError' && copy());
-    const long = url.length > COMFORTABLE;
-    box.replaceChildren(
-      h('div', { className: 'linkbox' }, url),
-      navigator.share && h('button', { type: 'button', className: 'big', onclick: send }, ic('share'), 'Send link') || '',
-      h('button', { type: 'button', className: navigator.share ? 'line' : 'big', onclick: copy }, ic('link'), 'Copy link'),
-      h('div', { className: `note${long ? ' bad' : ''}` }, long
-        ? `This link is very long (${Math.round(url.length / 1000)}k characters) because of the photos, and some apps will cut it off. Use fewer photos, or send the file below.`
-        : `Your whole site is inside the link, so it's a snapshot: share a new link after you make changes.${photos ? ' Photos are made smaller to fit.' : ''}`));
-  } catch {
-    box.replaceChildren(h('div', { className: 'note bad' }, "Couldn't make a link in this browser. Update it, or save the file below."));
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); } catch {
+    const t = h('textarea', { value: text, style: 'position:fixed;top:0;opacity:0' });
+    (document.querySelector('.sheet.on') || document.body).append(t);
+    t.select(); t.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    t.remove();
+    if (!ok) return toast('Press and hold the link to copy it.');
   }
+  toast('Link copied');
 }
-async function saveFile() {
-  try {
-    const f = await makeFile(site);
-    if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer: coarse)').matches) {
-      try { return await navigator.share({ files: [f] }); } catch (e) { if (e.name === 'AbortError') return; }
+
+function publishSheet() {
+  select(null);
+  const box = h('div', { style: 'display:contents' });
+  const button = (cls, i, label, onclick) => h('button', { type: 'button', className: cls, onclick }, ic(i), label);
+  const publish = async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.lastChild.textContent = 'Publishing…';
+    try {
+      const { url, photos } = await makeLink(site);
+      site.pub = { url, photos, at: Date.now(), stamp: stamp() };
+      await flush();
+    } catch { toast("Couldn't publish in this browser. Update it, or save a file instead."); }
+    paint();
+  };
+  const paint = () => {
+    const p = site.pub, stale = p && p.stamp !== stamp(), todo = unfinished();
+    const warn = todo.length > 0 && h('div', { className: 'warn' }, 'Before you publish:', h('ul', {}, todo.map((t) => h('li', {}, t))));
+    // Made ahead of time: phones only open their share sheet right after a tap.
+    const page = makeFile(site), pdf = makePdf(site).then((b) => new File([b], `${slug(site)}.pdf`, { type: 'application/pdf' }));
+    page.catch(() => {}); pdf.catch(() => {});
+    const parts = [];
+    if (!p || stale) {
+      if (stale) parts.push(h('div', { className: 'live-at old' }, 'You have changes that are not published'));
+      parts.push(warn, button('big', 'globe', p ? 'Publish again' : 'Publish', publish));
+      parts.push(h('div', { className: 'note' }, p ? 'This makes a new link. Links you already sent keep showing the earlier version.' : 'Makes a finished copy of your site with its own link. You can keep editing without changing what people see.'));
+    } else {
+      const long = p.url.length > COMFORTABLE;
+      const send = () => navigator.share({ title: site.name, url: p.url }).catch((e) => e.name !== 'AbortError' && copyText(p.url));
+      parts.push(h('div', { className: 'live-at' }, `Published ${new Date(p.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`),
+        h('div', { className: 'linkbox' }, p.url),
+        navigator.share && button('big', 'share', 'Send link', send),
+        h('div', { className: 'two' }, button(navigator.share ? 'line' : 'big', 'link', 'Copy link', () => copyText(p.url)),
+          h('a', { className: 'line', href: p.url, target: '_blank', rel: 'noopener' }, ic('external-link'), 'Open')),
+        h('div', { className: `note${long ? ' bad' : ''}` }, long
+          ? 'This link is very long because of the photos, and some apps will cut it off. Send a file instead, or use fewer photos.'
+          : `The whole site is inside this link, which makes it long.${p.photos ? ' Photos are made smaller to fit.' : ''} If an app cuts it off, send a file instead.`));
     }
-    const a = h('a', { href: URL.createObjectURL(f), download: f.name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  } catch { toast("Couldn't make the file. Check your connection and try again."); }
+    parts.push(section('Save as a file'), h('div', { className: 'two' },
+      button('line', 'file-text', 'PDF', () => deliver(() => pdf)),
+      button('line', 'download', 'Web page', () => deliver(() => page))),
+    h('div', { className: 'note' }, 'Both keep sharp photos and working links. The web page can also be hosted anywhere, or opened here later to keep editing.'));
+    box.replaceChildren(...parts.filter(Boolean));
+  };
+  sheet({ title: 'Publish', body: box });
+  paint();
 }
 
 /* ---------- preview, visiting, start ---------- */
@@ -631,6 +707,7 @@ function preview() {
 
 async function visit(code) {
   try {
+    if (!window.DecompressionStream) throw new Error('old browser');
     const s = await unpack(code);
     document.title = s.name;
     document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = backing(s.theme); });
@@ -638,11 +715,21 @@ async function visit(code) {
     $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(lastColour(s.theme))}` }, h('a', { href: location.pathname }, 'Made with Fourby')));
   } catch {
     $('#view').hidden = false;
-    $('#view').append(h('div', { className: 'lost' }, h('h1', {}, "This link didn't open"), h('p', {}, 'Part of it may have been cut off when it was sent. Ask for it again, or for the site file.'), h('a', { href: location.pathname }, 'Build your own site')));
+    $('#view').append(h('div', { className: 'lost' }, h('h1', {}, "This link didn't open"), h('p', {}, window.DecompressionStream ? 'Part of it may have been cut off when it was sent. Ask for it again, or for the site as a file.' : 'This browser is too old to open it. Update it, or ask for the site as a file.'), h('a', { href: location.pathname }, 'Build your own site')));
   }
 }
 
+/** Pick up a new release when the app is opened or returned to, never mid-edit. */
+async function refresh() {
+  const v = await newer();
+  if (!v || sheetOpen() || g) return;
+  if (saveT) await flush();
+  update(v);
+}
+
 async function start() {
+  refresh();
+  document.addEventListener('visibilitychange', () => document.hidden || refresh());
   addEventListener('hashchange', () => location.reload());
   if (location.hash.startsWith('#s=')) return visit(location.hash.slice(3));
   $('#editor').hidden = false;
@@ -651,7 +738,6 @@ async function start() {
     mine = await store.get(localStorage.getItem('fourby:last') || '') || (await store.all()).sort((a, b) => b.updated - a.updated)[0];
     navigator.storage?.persist?.().catch(() => {});
   } catch { /* storage blocked: still usable, save() warns */ }
-  await open(mine || TEMPLATES.card.make());
-  if (!mine) newSheet(true);
+  await open(mine || newCard());
 }
 start();

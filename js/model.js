@@ -1,6 +1,6 @@
 // What a site is made of, and the gatekeeper for data that arrives from outside
 // (links and files): clean() keeps only known fields with safe values.
-import { place, COLS } from './layout.js';
+import { place, remove, rows, COLS } from './layout.js';
 import { hasIcon } from './icons.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
@@ -49,7 +49,7 @@ export const TYPES = {
   slides: { label: 'Slideshow', icon: 'gallery-horizontal', w: 4, h: 3, min: 2, make: () => ({ images: [], autoplay: true, bleed: false }) },
   list: { label: 'List', icon: 'list', w: 4, h: 2, min: 2, make: () => ({ items: [{ text: 'First item', url: '' }, { text: 'Second item', url: '' }], marker: 'bullet', auto: true }) },
   icon: { label: 'Icon', icon: 'smile', w: 1, h: 1, min: 1, make: () => ({ icon: 'instagram', url: '', look: 'soft' }) },
-  divider: { label: 'Divider', icon: 'minus', w: 4, h: 1, min: 1, make: () => ({ look: 'line', thick: 2 }) },
+  divider: { label: 'Divider', icon: 'minus', w: 4, h: 1, min: 1, make: () => ({ look: 'line', thick: 3 }) },
 };
 
 export const newBlock = (type, at = {}) => {
@@ -126,7 +126,7 @@ function cleanBlock(b, hasAsset) {
     case 'slides': return { ...o, images: images(), autoplay: !!b.autoplay, bleed: !!b.bleed };
     case 'list': return { ...o, items: arr(b.items, 60).map((i) => ({ text: str(i?.text, 500), url: str(i?.url, 2000) })), marker: one(b.marker, ['bullet', 'number', 'check', 'rows'], 'bullet'), auto: b.auto !== false };
     case 'icon': return { ...o, icon: hasIcon(b.icon) ? b.icon : 'star', url: url(), look: one(b.look, ['plain', 'soft', 'solid'], 'soft') };
-    default: return { ...o, look: one(b.look, ['line', 'dashed', 'dots', 'space'], 'line'), thick: int(b.thick, 1, 24, 2) };
+    default: return { ...o, look: one(b.look, ['line', 'dashed', 'dots', 'space'], 'line'), thick: int(b.thick, 1, 40, 2) };
   }
 }
 
@@ -138,18 +138,45 @@ function cleanMenu(raw) {
     const old = m, take = (re) => { const i = old.findIndex((k) => re.test(cleanUrl(k?.url)) && !k.to); return i < 0 ? '' : cleanUrl(old.splice(i, 1)[0].url).replace(re, ''); };
     m = { phone: take(/^tel:/i), email: take(/^mailto:/i), links: old };
   }
-  const links = arr(m.links, 20).map((l) => ({ text: str(l?.text, 80), url: str(l?.url, 2000), to: /^[\w-]{1,24}$/.test(l?.to) ? l.to : '' }));
-  while (links.length < 3) links.push({ text: '', url: '', to: '' });
+  // Links go to other sites only; items that jumped around the page are dropped.
+  const links = arr(m.links, 20).filter((l) => l && !l.to).map((l) => ({ text: str(l.text, 80), url: str(l.url, 2000) }));
+  while (links.length < 3) links.push({ text: '', url: '' });
   return {
     icon: hasIcon(m.icon) ? m.icon : 'menu', bg: paint(m.bg, ['card', '', 'accent']), color: paint(m.color, ['', 'accent']),
-    shape: one(m.shape, ['circle', 'theme', 'square'], 'circle'), size: one(m.size, ['small', 'cell'], 'small'),
+    shape: one(m.shape, ['theme', 'circle', 'square'], 'theme'), size: one(m.size, ['cell', 'small'], 'cell'),
     phone: str(m.phone, 60), email: str(m.email, 200), place: str(m.place, 300),
     social: Object.fromEntries(SOCIALS.map(([k]) => [k, str(m.social?.[k], 500)])), links,
   };
 }
 
+/** Bring a site from an earlier release up to date with how sites start now. */
+function upgrade(s) {
+  const out = { ...s, header: { ...s.header }, footer: { ...s.footer } };
+  // The four sample icons that never got a link: their job moved to the menu.
+  let blocks = arr(s.blocks, 400).filter((b) => b && typeof b === 'object');
+  const sample = ['phone', 'mail', 'instagram', 'map-pin'].map((n) => blocks.find((b) => b.type === 'icon' && b.icon === n && !b.url && b.w === 1 && b.h === 1));
+  if (sample.every((b) => b && b.y === sample[0].y)) for (const { id: k } of sample) blocks = remove(blocks, k);
+  out.blocks = blocks;
+  const m = out.header.menu;
+  if (m && !Array.isArray(m) && m.icon === 'menu' && m.size === 'small' && m.shape === 'circle') out.header.menu = { ...m, size: 'cell', shape: 'theme' };
+  if (!out.footer.text && !out.footer.contacts) out.footer = { ...out.footer, contacts: true, line: true };
+  return out;
+}
+
+/** Rows on the page: at least enough for the content, more if it was dragged longer. */
+export const pageRows = (site) => Math.max(rows(site.blocks), site.end);
+
+/** What visitors get: photo blocks that were never filled leave no hole behind. */
+export function finished(site) {
+  const spare = pageRows(site) - rows(site.blocks);
+  let { blocks } = site;
+  for (const b of blocks) if ((b.type === 'image' && !b.src) || (b.images && !b.images.length)) blocks = remove(blocks, b.id);
+  return { ...site, blocks, end: rows(blocks) + spare };
+}
+
 export function clean(raw) {
-  const s = raw && typeof raw === 'object' ? raw : {};
+  let s = raw && typeof raw === 'object' ? raw : {};
+  if (!(s.v >= 2)) s = upgrade(s);
   const assets = {};
   for (const [k, v] of Object.entries(s.assets || {})) {
     if (/^[\w-]{1,24}$/.test(k) && k !== '__proto__' && typeof v === 'string' && DATA.test(v)) assets[k] = v;
@@ -161,7 +188,7 @@ export function clean(raw) {
   for (const b of blocks) { if (seen.has(b.id)) b.id = uid(); seen.add(b.id); }
   for (const { id: k } of [...blocks]) blocks = place(blocks, k, {}, { tidy: false }); // no overlaps
   return {
-    v: 1, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
+    v: 2, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
     theme: {
       name: str(t.name, 20), bg: hex(t.bg, p.bg), bg2: hex(t.bg2), fg: hex(t.fg, p.fg), accent: hex(t.accent, p.accent),
       font: one(t.font, Object.keys(FONTS), 'sans'), corners: one(t.corners, Object.keys(CORNERS), 'soft'),
@@ -174,10 +201,10 @@ export function clean(raw) {
       menu: cleanMenu(Array.isArray(h.menu) ? h.menu.slice(0, 20) : h.menu),
     },
     footer: {
-      text: str(f.text, 1000), align: one(f.align, ['left', 'center', 'right'], 'center'), contacts: !!f.contacts, line: !!f.line,
+      text: str(f.text, 1000), align: one(f.align, ['left', 'center', 'right'], 'center'), contacts: f.contacts !== false, line: f.line !== false,
       bg: paint(f.bg, ['', 'card', 'accent']), color: paint(f.color, ['', 'accent']),
     },
-    blocks, assets,
+    end: int(s.end, 0, 2000, 0), blocks, assets,
   };
 }
 
@@ -195,33 +222,13 @@ export function usedAssets(site) {
   return use;
 }
 
-const site = (name, theme, header, blocks) => clean({ id: uid(), name, theme: THEMES[theme], header, footer: { text: 'Your name', line: true, contacts: true }, blocks: blocks.map((b) => ({ ...newBlock(b.type), ...b })), assets: {} });
-
-export const TEMPLATES = {
-  card: { label: 'Business card', note: 'Photo, intro, contact menu', icon: 'briefcase', make: () => site('My card', 0,
-    { mode: 'image', shape: 'circle', menu: { links: [{ text: 'About', to: 'about' }] } }, [
-      { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
-      { type: 'text', id: 'about', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },
-      { type: 'image', y: 2, w: 4, h: 3 },
-      { type: 'button', id: 'contact', y: 5, text: 'Get in touch', icon: 'send' },
-    ]) },
-  portfolio: { label: 'Portfolio', note: 'Slideshow, gallery, links', icon: 'images', make: () => site('Portfolio', 1,
-    { mode: 'text', title: 'Studio name', menu: { icon: 'plus', links: [{ text: 'Work', to: 'work' }, { text: 'Contact', to: 'contact' }] } }, [
-      { type: 'slides', y: 0, w: 4, h: 4, bleed: true },
-      { type: 'text', id: 'work', y: 4, h: 1, style: 'h2', text: 'Selected work', valign: 'bottom' },
-      { type: 'gallery', y: 5, w: 4, h: 4 },
-      { type: 'text', y: 9, w: 2, h: 2, style: 'h3', text: 'About', valign: 'top', auto: false },
-      { type: 'text', y: 9, x: 2, w: 2, h: 2, text: 'A few words about you and your work.', style: 'small', valign: 'top', auto: false },
-      { type: 'button', id: 'contact', y: 11, text: 'Email me', look: 'outline', icon: 'mail' },
-    ]) },
-  profile: { label: 'Profile', note: 'Loud, personal, very 2006', icon: 'heart', make: () => site('My profile', 7,
-    { mode: 'image', shape: 'rounded', menu: { links: [{ text: 'Top friends', to: 'friends' }] } }, [
-      { type: 'text', y: 0, h: 1, style: 'h1', text: 'your name', valign: 'bottom' },
-      { type: 'text', y: 1, w: 2, h: 2, bg: 'card', text: '“status goes here”', align: 'center', auto: false },
-      { type: 'list', y: 1, x: 2, w: 2, h: 2, bg: 'accent', auto: false, marker: 'bullet', items: [{ text: 'Music' }, { text: 'Movies' }, { text: 'Heroes' }] },
-      { type: 'text', id: 'friends', y: 3, h: 1, style: 'h2', text: 'Top friends', valign: 'bottom' },
-      ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ type: 'image', x: i % 4, y: 4 + (i >> 2), w: 1, h: 1 })),
-      { type: 'button', y: 6, text: 'Add me', icon: 'user' },
-    ]) },
-  blank: { label: 'Blank', note: 'Start from empty squares', icon: 'square', make: () => site('My site', 0, { mode: 'image' }, []) },
-};
+/** Every site starts from this card. */
+export const newCard = () => clean({
+  v: 2, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' },
+  blocks: [
+    { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
+    { type: 'text', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },
+    { type: 'image', y: 2, w: 4, h: 3 },
+    { type: 'button', y: 5, text: 'Visit my website', icon: 'globe' },
+  ].map((b) => ({ ...newBlock(b.type), ...b })),
+});

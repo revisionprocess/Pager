@@ -2,6 +2,7 @@
 import { clean, usedAssets } from './model.js';
 import { renderSite, esc, backing, lastColour } from './render.js';
 import { shrink } from './images.js';
+import { asset } from './version.js';
 
 export const COMFORTABLE = 16000; // characters; longer links get a warning
 
@@ -25,7 +26,8 @@ export async function unpack(code) {
 
 const trimmed = (site) => {
   const use = usedAssets(site);
-  return { ...site, assets: Object.fromEntries(Object.keys(use).filter((k) => site.assets[k]).map((k) => [k, site.assets[k]])) };
+  const { pub, updated, ...rest } = site;
+  return { ...rest, assets: Object.fromEntries(Object.keys(use).filter((k) => site.assets[k]).map((k) => [k, site.assets[k]])) };
 };
 
 /** Pack the site into a link, using the sharpest photos that keep it short enough. */
@@ -43,9 +45,11 @@ export async function makeLink(site) {
   return { url, photos };
 }
 
+export const slug = (s) => s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-site';
+
 export async function makeFile(site) {
   const [css, js] = await Promise.all(['css/site.css', 'js/runtime.js'].map(async (p) => {
-    const r = await fetch(p);
+    const r = await fetch(asset(p));
     if (!r.ok) throw new Error(`could not load ${p}`);
     return r.text();
   }));
@@ -58,8 +62,7 @@ ${css}</style></head><body>
 ${renderSite(s)}
 <script type="application/json" id="fourby-data">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>
 <script>${js}</script></body></html>`;
-  const slug = s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-site';
-  return new File([html], `${slug}.html`, { type: 'text/html' });
+  return new File([html], `${slug(s)}.html`, { type: 'text/html' });
 }
 
 export function readFile(text) {

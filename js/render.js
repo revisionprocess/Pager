@@ -1,8 +1,7 @@
 // Site data in, HTML string out. The editor, the public view and the exported
 // file all use this, so what you build is exactly what people see.
 import { icon } from './icons.js';
-import { rows } from './layout.js';
-import { FONTS, CORNERS, SPACING, cleanUrl, contacts, socials } from './model.js';
+import { FONTS, CORNERS, SPACING, cleanUrl, contacts, socials, finished, pageRows } from './model.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -83,7 +82,7 @@ function menuItems(m) {
   const plain = (s) => esc(s.replace(/^(mailto|tel):/i, ''));
   return contacts(m).map(([ic, name, value, u]) => `<a class="mi"${linkAttrs(u)}>${icon(ic)}<span>${name}<small>${/^https?:/i.test(value) ? 'Open map' : plain(value)}</small></span></a>`).join('')
     + socialRow(socials(m), 'soc')
-    + m.links.filter((l) => l.text && (l.to || cleanUrl(l.url))).map((l) => `<a class="mi" ${l.to ? `href="#b-${esc(l.to)}" data-jump="${esc(l.to)}"` : linkAttrs(l.url)}><span>${esc(l.text)}</span></a>`).join('');
+    + m.links.filter((l) => l.text && cleanUrl(l.url)).map((l) => `<a class="mi"${linkAttrs(l.url)}><span>${esc(l.text)}</span></a>`).join('');
 }
 
 export function headerInner(site, edit, open) {
@@ -102,12 +101,12 @@ export function headerInner(site, edit, open) {
   return logo || menu ? `<div class="hd hd-${h.align} hd-${logo ? h.mode : 'none'} hd-${h.shape} hm-${m.size}">${logo}${menu}</div>` : '';
 }
 
-export function footerInner(site, edit) {
-  const f = site.footer, m = site.header.menu, text = f.text.trim();
+/** Every page ends with this. With no text of its own it shows the site's name. */
+export function footerInner(site) {
+  const f = site.footer, m = site.header.menu, text = f.text.trim() || site.name;
   const icons = f.contacts ? socialRow([...contacts(m).map(([ic, name, , u]) => [ic, name, u]), ...socials(m)], 'soc') : '';
-  if (!text && !icons) return edit ? '<div class="ft"><div class="ph">Add a footer</div></div>' : '';
   const { css, fill } = paint(f.bg, f.color, site.theme);
-  return `<div class="ft al-${f.align}${fill ? ' filled' : ''}${f.line ? ' ft-line' : ''}" style="${css}">${icons}${text ? `<p>${esc(f.text)}</p>` : ''}</div>`;
+  return `<div class="ft al-${f.align}${fill ? ' filled' : ''}${f.line ? ' ft-line' : ''}" style="${css}">${icons}<p>${esc(text)}</p></div>`;
 }
 
 /** The background photo with its colour overlay. It stays put while the page scrolls. */
@@ -124,7 +123,8 @@ export function siteStyle(site) {
 }
 
 /** The finished page, as visitors see it. */
-export function renderSite(site) {
+export function renderSite(draft) {
+  const site = finished(draft);
   return `<div class="site" style="${siteStyle(site)}">${backdrop(site)}<div class="phone"><main class="page"><header class="head">${headerInner(site, false)}</header>
-<div class="grid" style="--rows:${rows(site.blocks)}">${site.blocks.slice().sort((a, b) => a.y - b.y || a.x - b.x).map((b) => `<section class="b" id="b-${b.id}" style="${blockStyle(b)}">${blockInner(b, site, false)}</section>`).join('')}</div><footer class="foot">${footerInner(site, false)}</footer></main></div></div>`;
+<div class="grid" style="--rows:${pageRows(site)}">${site.blocks.slice().sort((a, b) => a.y - b.y || a.x - b.x).map((b) => `<section class="b" id="b-${b.id}" style="${blockStyle(b)}">${blockInner(b, site, false)}</section>`).join('')}</div><footer class="foot">${footerInner(site)}</footer></main></div></div>`;
 }

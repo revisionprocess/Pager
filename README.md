@@ -10,17 +10,22 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 - **Tap an empty square** to add something there.
 - Top left is your logo or profile photo (2 squares wide). Top right is the menu button; its icon, color, size and shape can all be changed.
 - **Menu** items always appear in this order, and empty ones are hidden: phone, email, location, social media, link A, link B, link C.
-- The **footer** sits at the very bottom: text, plus optional icons for whatever you filled in under Menu.
+- Every page ends with a **footer**: text, plus optional icons for whatever you filled in under Menu.
 - Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, icon, divider (color and thickness).
 - **Style** has 8 looks plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay to keep text readable.
+- Drag the dashed **Page ends here** line up or down to set how long the page is.
+- Every new site starts from the same business card.
 - Sites save by themselves in the browser on that device.
 
-## Sharing a site
+## Publishing a site
+
+**Publish** makes a finished copy, separate from the draft you keep editing.
 
 | Way | What it is | Good to know |
 |---|---|---|
-| Link | The whole site is packed into the link itself; nothing is uploaded | It's a snapshot, and photos are shrunk to fit. Re-share after changes |
-| File | One `.html` file with sharp photos | Host it anywhere, or open it in Fourby to keep editing |
+| Link | The whole site is packed into the link itself; nothing is uploaded | Long, and photos are shrunk to fit. Publishing again makes a new link |
+| PDF | One page with sharp photos and working links | The menu is laid out in full above the footer |
+| Web page | One `.html` file with sharp photos | Host it anywhere, or open it in Fourby to keep editing |
 
 For a short permanent address, put a saved file in this repo as `sites/<name>/index.html`; it appears at `…/mobile-grid-website-builder/sites/<name>/`.
 
@@ -35,12 +40,13 @@ Plain HTML, CSS and JavaScript. No build step, no server, no dependencies.
 | `js/render.js` + `css/site.css` | Turns a site into HTML; shared by editor, visitors and saved files |
 | `js/runtime.js` | Menu, slideshow and photo viewer on finished sites |
 | `js/app.js`, `js/ui.js`, `css/app.css` | The editor |
-| `js/share.js`, `js/images.js`, `js/store.js` | Links and files, photo shrinking, saving |
+| `js/share.js`, `js/pdf.js`, `js/images.js`, `js/store.js` | Links and files, PDF, photo shrinking, saving |
+| `js/version.js`, `tools/stamp.mjs` | Keeps phones on the newest release |
 
 Run it: `python3 -m http.server 8123`, then open http://localhost:8123
 
-Test it: `node --test tests/*.test.mjs` for the core, and `node tests/phone.e2e.cjs` (needs Playwright and the server above) for a full run on an emulated phone (set `PART` to `journey`, `templates` or `features` to run one part).
+Test it: `node --test tests/*.test.mjs` for the core, and `node tests/phone.e2e.cjs` (needs Playwright and the server above) for a full run on an emulated phone (set `PART` to `journey`, `page` or `features` to run one part).
 
-Pushing to `main` publishes: a workflow runs the core tests and copies `main` to `gh-pages`. Don't edit `gh-pages` by hand.
+Pushing to `main` publishes: a workflow runs the core tests, stamps the files with a version (shown under My sites) and copies them to `gh-pages`. Don't edit `gh-pages` by hand.
 
 Icons are from [Lucide](https://lucide.dev) (ISC License).

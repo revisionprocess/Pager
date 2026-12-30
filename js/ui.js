@@ -85,7 +85,8 @@ export const group = (label, ...kids) => h('div', { className: 'grp' }, label &&
 
 export function seg(label, options, value, on) {
   const row = h('div', { className: 'seg', role: 'group', 'aria-label': label });
-  for (const [v, text, ico] of options) {
+  for (const [v, text, extra] of options) {
+    const ico = typeof extra === 'string' && extra;
     row.append(h('button', {
       type: 'button', 'aria-pressed': String(v === value), 'aria-label': ico ? text : null, title: ico ? text : null,
       onclick: (e) => {
@@ -120,6 +121,15 @@ export function slider(label, value, lo, hi, unit, on, hint) {
   const input = h('input', { type: 'range', 'aria-label': label, min: lo, max: hi, oninput: (e) => { out.textContent = `${e.target.value}${unit}`; on(Number(e.target.value)); } });
   input.value = value; // after min and max, which would otherwise clamp it
   return group(label, h('div', { className: 'rng' }, input, out), hint && h('div', { className: 'note' }, hint));
+}
+/** Switchable parts of a sheet. tabs: [key, name, () => [controls]]. */
+export function tabbed(label, tabs, value, on) {
+  const box = h('div', { style: 'display:contents' });
+  const show = (k) => box.replaceChildren(...tabs.find((t) => t[0] === k)[2]().filter(Boolean));
+  const bar = seg('', tabs, value, (k) => { on(k); show(k); box.closest('.sh-body').scrollTop = 0; });
+  $('.seg', bar).setAttribute('aria-label', label);
+  show(value);
+  return h('div', { style: 'display:contents' }, bar, box);
 }
 export const section = (title) => h('div', { className: 'sect' }, title);
 

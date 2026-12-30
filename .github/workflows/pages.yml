@@ -17,4 +17,9 @@ jobs:
         with:
           node-version: 22
       - run: node --test tests/*.test.mjs
-      - run: git push --force origin HEAD:gh-pages
+      # Stamp the release so phones pick it up straight away, then publish the copy.
+      - run: |
+          node tools/stamp.mjs "$(git log -1 --format=%cd --date=format:%Y%m%d)-$(git rev-parse --short HEAD)"
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Release"
+          git push --force origin HEAD:gh-pages

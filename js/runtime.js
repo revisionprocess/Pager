@@ -36,17 +36,13 @@
   };
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest?.('[data-menu],[data-jump],[data-zoom]');
+    const t = e.target.closest?.('[data-menu],[data-zoom]');
     if (!live(t)) return closeMenus();
     if (t.dataset.menu !== undefined) {
       const m = t.nextElementSibling, open = m.hidden;
       closeMenus();
       m.hidden = !open;
       t.setAttribute('aria-expanded', String(open));
-    } else if (t.dataset.jump) {
-      e.preventDefault(); // keep the address intact: the site itself lives in it
-      closeMenus();
-      document.getElementById('b-' + t.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else zoom(t);
   });
   addEventListener('keydown', (e) => e.key === 'Escape' && closeMenus());

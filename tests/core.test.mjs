@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
-import { clean, cleanUrl, TEMPLATES, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
+import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
 import { renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
@@ -59,8 +59,28 @@ test('hostile site data comes out harmless', () => {
   valid(s.blocks);
   clean(null); clean({ blocks: 'x', header: 3 });
 });
-test('templates are valid and survive a round trip', () => {
-  for (const t of Object.values(TEMPLATES)) { const s = t.make(); valid(s.blocks); assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s); }
+test('the starting card is valid and survives a round trip', () => {
+  const s = newCard(); valid(s.blocks); assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s);
+  assert.ok(!/About|Contact/.test(JSON.stringify(s)));
+});
+test('visitors never see holes from empty photo spots, and chosen page length is kept', () => {
+  const s = newCard();
+  assert.deepEqual([pageRows(s), pageRows(finished(s))], [6, 3]);
+  s.end = 8;
+  assert.equal(pageRows(finished(s)), 5);
+});
+test('every site has a footer, falling back to its name', () => {
+  assert.match(renderSite(clean({ name: 'Maya' })), /<footer class="foot"><div class="ft[^>]*><p>Maya<\/p>/);
+});
+test('sites from earlier releases drop the sample icons and page jumps, and keep real content', () => {
+  const ic = (icon, x, url = '') => ({ id: icon, type: 'icon', icon, x, y: 1, w: 1, h: 1, url });
+  const old = (url) => ({ v: 1, header: { menu: { icon: 'menu', size: 'small', shape: 'circle', links: [{ text: 'About', to: 'about' }, { text: 'Shop', url: 'a.com' }] } },
+    blocks: [{ id: 'a', type: 'text', y: 0, w: 4, h: 1 }, ic('phone', 0, url), ic('mail', 1), ic('instagram', 2), ic('map-pin', 3), { id: 'z', type: 'text', y: 2, w: 4, h: 1 }] });
+  const s = clean(old());
+  assert.deepEqual(s.blocks.map((b) => [b.id, b.y]), [['a', 0], ['z', 1]]);
+  assert.deepEqual(s.header.menu.links.map((l) => l.text), ['Shop', '', '']);
+  assert.equal(s.header.menu.size, 'cell'); assert.equal(s.footer.contacts, true);
+  assert.equal(clean(old('tel:5551234')).blocks.length, 6, 'icons someone linked stay');
 });
 test('menu fields turn into the right links', () => {
   assert.equal(phoneUrl('(555) 123-4567'), 'tel:5551234567'); assert.equal(phoneUrl('call me'), '');
@@ -78,7 +98,7 @@ test('the menu always comes out in the same order, without empty items', () => {
   assert.equal(nav.match(/<a /g).length, 6);
   assert.ok(!renderSite(clean({})).includes('<nav'), 'an empty menu is hidden');
 });
-test('menus from the first version keep all their items', () => {
+test('menus from the first version keep their links and contacts', () => {
   const m = clean({ header: { menu: [{ text: 'Work', to: 'work' }, { text: 'Mail', url: 'a@b.co' }, { text: 'Ring', url: 'tel:5551234' }, { text: '1', url: 'a.com' }, { text: '2', url: 'b.com' }, { text: '3', url: 'c.com' }] } }).header.menu;
-  assert.deepEqual([m.phone, m.email, m.links.map((l) => l.text)], ['5551234', 'a@b.co', ['Work', '1', '2', '3']]);
+  assert.deepEqual([m.phone, m.email, m.links.map((l) => l.text)], ['5551234', 'a@b.co', ['1', '2', '3']]);
 });
