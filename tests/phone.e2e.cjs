@@ -1,12 +1,12 @@
 // Drives the real editor on an emulated phone with real touch events.
 // Run: python3 -m http.server 8123 &  then  node tests/phone.e2e.cjs [screenshot-folder]
-// The halves are independent: set PART=journey and PART=templates to run them side by side.
+// The parts are independent: set PART to journey, templates or features to run them side by side.
 const { chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const URL0 = process.env.URL || 'http://localhost:8123/';
 const out = process.argv[2];
-const part = process.env.PART; // 'journey', 'templates', or both when unset
+const part = process.env.PART; // 'journey', 'templates' or 'features'; all when unset
 let page0, errs;
 
 (async () => {
@@ -47,7 +47,7 @@ let page0, errs;
   await p.waitForTimeout(400);
   await shot('02-card');
 
-  if (part !== 'templates') {
+  if (!part || part === 'journey') {
   // Text: select, edit, grow with its words.
   const title = '.b:has(h1)';
   await p.locator(title).tap();
@@ -82,6 +82,9 @@ let page0, errs;
   assert.ok(await p.evaluate(() => scrollY) > 50, 'swipe scrolls');
   assert.deepEqual(await pos('.b:has(.in-image)'), before, 'swipe moves nothing');
   await p.waitForTimeout(500);
+  await p.locator('#dock').getByText('Add').tap();
+  await p.locator('.tiles').getByText('Icon').tap();
+  await p.locator('.sheet.on .txt').tap(); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(300);
   const ico = p.locator('.b:has(.ico)').first(), idSel = `.b[data-id="${await ico.getAttribute('data-id')}"]`;
   const c = await p.evaluate(() => document.querySelector('.grid').clientWidth / 4);
   await ico.evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); // clear of the top bar
@@ -146,6 +149,7 @@ let page0, errs;
   await p.locator('.sheet.on .txt').tap();
 
   const other = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
+  other.setDefaultTimeout(5000);
   other.on('pageerror', (e) => errors.push('visitor: ' + e.message));
   await other.goto(link);
   assert.equal(await other.locator('h1').textContent(), 'Maya Lindqvist');
@@ -175,7 +179,7 @@ let page0, errs;
   await choose(() => p.getByRole('button', { name: /saved site file/ }).tap(), { name: 'a.html', mimeType: 'text/html', buffer: Buffer.from(html) });
   assert.equal(await p.locator('#canvas h1').textContent(), 'Maya Lindqvist', 'file reopens');
   }
-  if (part !== 'journey') {
+  if (!part || part === 'templates') {
   for (const [i, n] of [['18', 'Portfolio'], ['19', 'Profile']]) {
     await p.locator('.name').tap(); await p.getByRole('button', { name: 'New site' }).tap();
     await p.locator('.sheet.on').getByText(n, { exact: true }).tap(); await p.waitForTimeout(400); await shot(`${i}-${n}`);
@@ -188,7 +192,74 @@ let page0, errs;
   assert.deepEqual(await pos('.b'), [2, 1, 1, 1], 'added where tapped');
 
   }
-  if (out && part !== 'journey') { // how it looks on a computer
+  if (!part || part === 'features') {
+    await p.goto(URL0);
+    await p.evaluate(() => new Promise((ok) => { indexedDB.deleteDatabase('fourby').onsuccess = ok; setTimeout(ok, 500); }));
+    await p.reload();
+    await p.locator('.sheet.on').getByText('Business card').tap(); await p.waitForTimeout(400);
+    assert.equal(await p.locator('.b .ico').count(), 0, 'no default icon buttons');
+    const slide = (name, v) => p.getByRole('slider', { name }).fill(String(v));
+    const done = async () => { await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300); };
+    const css = (sel, prop, pseudo, pg = p) => pg.locator(sel).first().evaluate((e, [q, z]) => getComputedStyle(e, z)[q], [prop, pseudo]);
+
+    // Divider: visible from the start, then color and thickness.
+    await p.locator('#dock').getByText('Add').tap();
+    await p.locator('.tiles').getByText('Divider').tap(); await p.waitForTimeout(300);
+    assert.equal(await css('.hr', 'borderTopWidth', '::after'), '2px');
+    assert.equal(await css('.hr', 'borderTopColor', '::after'), 'rgb(31, 31, 30)');
+    await slide('Thickness', 8);
+    await p.getByLabel('Line color: custom color').fill('#d6336c');
+    assert.equal(await css('.hr', 'borderTopWidth', '::after'), '8px');
+    assert.equal(await css('.hr', 'borderTopColor', '::after'), 'rgb(214, 51, 108)');
+    await shot('30-divider'); await done(); await p.locator('#dock').getByText('Done').tap();
+
+    // Background photo with an adjustable overlay.
+    await p.locator('#dock').getByText('Style').tap();
+    await choose(() => p.getByRole('button', { name: 'Choose photo' }).tap(), await file(30, 900, 1600));
+    assert.equal(await css('#canvas .bgp i', 'opacity'), '0.5');
+    assert.equal(await css('#canvas .bgp i', 'backgroundColor'), 'rgb(0, 0, 0)');
+    assert.equal(await css('#canvas h1', 'color'), 'rgb(255, 255, 255)', 'text turned light on a dark overlay');
+    await p.getByRole('slider').scrollIntoViewIfNeeded(); await shot('31-overlay-50');
+    await slide('Overlay strength', 15); assert.equal(await css('#canvas .bgp i', 'opacity'), '0.15'); await shot('32-overlay-15');
+    await slide('Overlay strength', 65); await done();
+
+    // Menu: fixed order, all optional, and a button that can be restyled.
+    await p.locator('#canvas .mbtn').tap(); await p.waitForTimeout(500);
+    const labels = await p.locator('.sheet.on .lab').allTextContents();
+    assert.deepEqual(labels.slice(0, 12), ['Phone', 'Email', 'Location', 'Instagram', 'Facebook', 'TikTok', 'YouTube', 'X (Twitter)', 'LinkedIn', 'Link A', 'Link B', 'Link C']);
+    for (const [k, v] of [['Phone', '555 123 4567'], ['Email', 'maya@example.com'], ['Location', '12 Main St, Portland'], ['Instagram', '@maya'], ['YouTube', 'maya'], ['Link B name', 'My shop'], ['Link B address', 'shop.example.com']]) await p.getByLabel(k, { exact: true }).fill(v);
+    await p.locator('.sheet.on .sh-body').evaluate((e) => e.scrollTo(0, 0)); await shot('33-menu-edit');
+    await p.locator('.sheet.on').getByRole('button', { name: 'plus', exact: true }).tap();
+    await p.getByLabel('Background: custom color').fill('#ffd166');
+    await p.locator('.sheet.on').getByRole('button', { name: 'Full square' }).tap();
+    await p.locator('.sheet.on').getByRole('button', { name: 'Match style' }).tap();
+    assert.equal(await css('#canvas .mbtn', 'backgroundColor'), 'rgb(255, 209, 102)');
+    await shot('34-menu-button'); await done();
+    assert.ok(await p.locator('#canvas .menu').isHidden(), 'drop-down closes with the sheet');
+
+    // Footer
+    await p.locator('#canvas .foot').scrollIntoViewIfNeeded(); await p.locator('#canvas .foot').tap(); await p.waitForTimeout(600);
+    await p.locator('.sheet.on textarea').fill('© 2026 Maya Lindqvist\nOpen Tue to Sat');
+    await shot('35-footer'); await done();
+    await p.getByRole('button', { name: 'Undo' }).tap(); await p.getByRole('button', { name: 'Redo' }).tap();
+    await p.locator('.share').tap(); await p.getByRole('button', { name: 'Copy link' }).waitFor();
+    const v = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
+    v.setDefaultTimeout(5000);
+    v.on('pageerror', (e) => errors.push('visitor: ' + e.message));
+    await v.goto(await p.locator('.linkbox').textContent());
+    assert.ok((await v.locator('.head').boundingBox()).y < 2, 'page starts at the top, over the photo');
+    await v.locator('[data-menu]').tap(); await shot('36-visitor-menu', v);
+    assert.deepEqual(await v.locator('.menu a').evaluateAll((l) => l.map((a) => a.getAttribute('href'))), ['tel:5551234567', 'mailto:maya@example.com',
+      'https://www.google.com/maps/search/?api=1&query=12%20Main%20St%2C%20Portland', 'https://instagram.com/maya', 'https://youtube.com/@maya', '#b-about', 'https://shop.example.com']);
+    await v.locator('[data-menu]').tap(); await v.evaluate(() => scrollTo(0, 9999)); await shot('37-visitor-footer', v);
+    assert.ok((await v.locator('.ft').textContent()).includes('Open Tue to Sat'));
+    const bg = await v.locator('.bgp').boundingBox();
+    assert.ok(bg.y <= 1 && bg.y + bg.height >= (await v.evaluate(() => innerHeight)) - 1, 'photo still fills the screen after scrolling');
+    await v.setViewportSize({ width: 1200, height: 800 });
+    const col = await v.locator('.phone').boundingBox();
+    assert.ok(Math.abs(col.x + col.width / 2 - 600) < 10, 'centred on a computer'); await shot('38-visitor-desktop', v);
+  }
+  if (out && (!part || part === 'templates')) { // how it looks on a computer
     const wide = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' })).newPage();
     await wide.goto(URL0); await wide.getByText('Portfolio', { exact: true }).click(); await wide.waitForTimeout(400);
     await wide.locator('.b').nth(1).click(); await wide.locator('.b').nth(1).click(); await shot('20-desktop', wide);

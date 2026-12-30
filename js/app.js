@@ -1,9 +1,9 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
 import { place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
-import { TYPES, THEMES, FONTS, TEMPLATES, newBlock, clean, cleanUrl, uid, usedAssets } from './model.js';
-import { blockInner, blockStyle, headerInner, siteStyle, renderSite, inkOn } from './render.js';
-import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, swatches, rowsEditor } from './ui.js';
+import { TYPES, THEMES, FONTS, TEMPLATES, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { blockInner, blockStyle, headerInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
+import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, swatches, rowsEditor } from './ui.js';
 import { pick, importFile } from './images.js';
 import { makeLink, makeFile, readFile, unpack, COMFORTABLE } from './share.js';
 import * as store from './store.js';
@@ -13,7 +13,7 @@ const block = (id = sel) => site.blocks.find((b) => b.id === id);
 const ic = (n) => h('span', { className: 'i', html: icon(n) });
 
 /* ---------- state ---------- */
-const snap = () => JSON.stringify({ name: site.name, theme: site.theme, header: site.header, blocks: site.blocks });
+const snap = () => JSON.stringify({ name: site.name, theme: site.theme, header: site.header, footer: site.footer, blocks: site.blocks });
 
 /** Every edit goes through here. Edits sharing a `key` (typing) undo as one step. */
 function change(fn, key = null) {
@@ -69,16 +69,21 @@ const setHTML = (el, html) => { if (el._html !== html) { el.innerHTML = html; el
 
 function draw(blocks = site.blocks) {
   if (!$('#canvas .site')) {
-    $('#canvas').innerHTML = '<div class="site" data-editing><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="tip"></div></div></div></div>';
+    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="tip"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div>';
     page = $('#canvas .page'); grid = $('#canvas .grid');
     grid.addEventListener('pointerdown', down);
     grid.addEventListener('click', () => { const d = tapped; tapped = null; if (d) tap(d); });
     grid.addEventListener('contextmenu', (e) => e.preventDefault());
     $('.head', page).addEventListener('click', (e) => (e.target.closest('.mbtn') ? menuSheet() : logoSheet()));
+    $('.foot', page).addEventListener('click', footerSheet);
+    $('.foot', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet());
   }
   const root = $('#canvas .site'), css = siteStyle(site);
   if (root._css !== css) { root.setAttribute('style', css); root._css = css; }
-  setHTML($('.head', page), headerInner(site, true) || `<div class="hd">${icon('camera')}</div>`);
+  setHTML($('.head', page), headerInner(site, true, menuShown) || `<div class="hd">${icon('camera')}</div>`);
+
+  setHTML($('.foot', page), footerInner(site, true));
+  setHTML($('.back', root), backdrop(site));
 
   const old = new Map([...grid.querySelectorAll('.b')].map((el) => [el.dataset.id, el]));
   for (const b of blocks) {
@@ -307,21 +312,22 @@ function addSheet(at) {
       tile('Title', 'heading-1', () => add('text', { style: 'h1' })),
       tile('Heading', 'heading-2', () => add('text', { style: 'h2' })),
       tile('Text', 'type', () => add('text')),
-      ...['image', 'gallery', 'slides', 'button', 'list', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
+      ...['image', 'gallery', 'slides', 'button', 'list', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t))),
+      tile('Footer', 'rectangle-horizontal', footerSheet)),
   });
 }
 
 const linkCheck = (v) => (v.trim() && !cleanUrl(v) ? "That doesn't look like a link. Try something like example.com" : '');
 const linkField = (value, on, label = 'Link') => field(label, value, on, { type: 'text', inputMode: 'url', autocapitalize: 'none', spellcheck: false, placeholder: 'Website, email or phone', check: linkCheck });
 
-function iconPicker(label, value, on, optional) {
+function iconPicker(label, value, on, optional, names = PICKABLE) {
   const box = h('div', { className: 'icons', role: 'group', 'aria-label': label });
   const add = (n, inner) => box.append(h('button', {
     type: 'button', 'aria-label': n ? n.replace(/-/g, ' ') : 'No icon', 'aria-pressed': String(n === value),
     onclick: (e) => { [...box.children].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); on(n); },
   }, inner));
   if (optional) add('', h('span', { className: 'none-i' }, 'None'));
-  PICKABLE.forEach((n) => add(n, ic(n)));
+  names.forEach((n) => add(n, ic(n)));
   return group(label, box);
 }
 
@@ -375,9 +381,9 @@ function editSheet(focus) {
       }),
     ],
     icon: () => [linkField(b.url, set('url')), seg('Look', [['plain', 'Plain'], ['soft', 'Soft'], ['solid', 'Solid']], b.look, set('look')), iconPicker('Icon', b.icon, set('icon'))],
-    divider: () => [seg('Look', [['line', 'Line'], ['dots', 'Dots'], ['space', 'Empty space']], b.look, set('look'))],
+    divider: () => [seg('Look', [['line', 'Line'], ['dashed', 'Dashed'], ['dots', 'Dots'], ['space', 'Blank']], b.look, set('look')),
+      slider('Thickness', b.thick, 1, 24, '', set('thick')), inkSwatches('Line color', b.color, set('color'))],
   };
-  const t = site.theme;
   const size = (k, lo, hi) => stepper(k === 'w' ? 'Squares wide' : 'Squares tall', b[k], lo, hi, (v) => {
     change(() => {
       const now = block(id);
@@ -391,8 +397,8 @@ function editSheet(focus) {
     title: TYPES[b.type].label, modal: false, onclose: () => { lastKey = null; },
     body: h('div', { className: 'sh-form', style: 'display:contents' }, ...parts[b.type](),
       h('div', {}, size('w', TYPES[b.type].min, 4), size('h', 1, 60)),
-      swatches('Background', [['', 'None', ''], ['card', 'Card', `color-mix(in srgb,${t.fg} 8%,${t.bg})`], ['accent', 'Accent', t.accent]], b.bg, set('bg', 'auto' in b)),
-      !needsPhotos(b) && !['image', 'gallery', 'slides'].includes(b.type) && swatches('Text colour', [['', 'Automatic', ''], ['accent', 'Accent', t.accent]], b.color, set('color')),
+      fillSwatches('Background', b.bg, set('bg', 'auto' in b)),
+      !needsPhotos(b) && !['image', 'gallery', 'slides', 'divider'].includes(b.type) && inkSwatches(b.type === 'icon' ? 'Icon color' : 'Text color', b.color, set('color')),
       h('button', { type: 'button', className: 'line red', onclick: removeSel }, ic('trash-2'), 'Delete')),
   });
   if (focus) $('textarea', el)?.focus({ preventScroll: true });
@@ -419,48 +425,109 @@ const nameOf = (b) => {
   const s = (b.text || '').trim().split('\n')[0];
   return s ? `“${s.slice(0, 26)}${s.length > 26 ? '…' : ''}”` : `${TYPES[b.type].label} in row ${b.y + 1}`;
 };
+const inkSwatches = (label, value, on) => swatches(label, [['', 'Automatic', ''], ['accent', 'Accent', site.theme.accent], ['#ffffff', 'White', '#ffffff'], ['#1f1f1e', 'Black', '#1f1f1e']], value, on);
+const fillSwatches = (label, value, on) => {
+  const t = site.theme;
+  return swatches(label, [['', 'None', ''], ['card', 'Card', `color-mix(in srgb,${t.fg} 8%,${backing(t)})`], ['accent', 'Accent', t.accent]], value, on);
+};
+
+let menuShown = false; // the drop-down is held open on the canvas while it is being edited
 function menuSheet() {
   select(null);
+  const m = site.header.menu;
+  const set = (k) => (v) => change(() => { site.header = { ...site.header, menu: { ...site.header.menu, [k]: v } }; }, `menu.${k}`);
+  const setSocial = (k) => (v) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, social: { ...now.social, [k]: v } } }; }, `menu.${k}`);
+  const setLink = (i, patch) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, links: now.links.map((l, n) => (n === i ? { ...l, ...patch } : l)) } }; }, `menu.link${i}`);
+  const bad = (make, msg) => (v) => (v.trim() && !make(v) ? msg : '');
+  const plain = { autocapitalize: 'none', spellcheck: false };
   const spots = site.blocks.filter((b) => b.type !== 'divider').sort((a, b) => a.y - b.y || a.x - b.x);
+  const linkRow = (l, i) => {
+    const name = `Link ${String.fromCharCode(65 + i)}`;
+    const url = h('input', { type: 'text', value: l.url, placeholder: 'Website, email or phone', 'aria-label': `${name} address`, inputMode: 'url', autocomplete: 'off', ...plain, oninput: (e) => setLink(i, { url: e.target.value }), onblur: (e) => { note.textContent = linkCheck(e.target.value); } });
+    const note = h('div', { className: 'note bad' });
+    const goes = h('select', { 'aria-label': `${name} goes to`, onchange: (e) => { setLink(i, { to: e.target.value }); url.hidden = !!e.target.value; } },
+      h('option', { value: '' }, 'Open a link'), ...spots.map((b) => h('option', { value: b.id }, `Jump to ${nameOf(b)}`)));
+    goes.value = spots.some((b) => b.id === l.to) ? l.to : '';
+    url.hidden = !!goes.value;
+    return group(name, h('input', { type: 'text', value: l.text, placeholder: 'Name', 'aria-label': `${name} name`, oninput: (e) => setLink(i, { text: e.target.value }) }), goes, url, note);
+  };
+  const choices = [...new Set([...MENU_ICONS, ...PICKABLE])];
   sheet({
-    title: 'Menu', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      h('div', { className: 'note' }, 'Shown behind the button at the top right. Each item jumps down the page or opens a link.'),
-      rowsEditor('', structuredClone(site.header.menu), {
-        add: 'Add menu item', make: () => ({ text: '', url: '', to: '' }),
-        on: (menu) => change(() => { site.header = { ...site.header, menu: structuredClone(menu) }; }, 'menu'),
-        draw: (it, changed) => {
-          const url = h('input', { type: 'text', value: it.url, hidden: !!it.to, placeholder: 'Website, email or phone', 'aria-label': 'Link', inputMode: 'url', autocapitalize: 'none', oninput: (e) => { it.url = e.target.value; changed(); } });
-          const goes = h('select', { 'aria-label': 'Goes to', onchange: (e) => { it.to = e.target.value; url.hidden = !!it.to; changed(); } },
-            h('option', { value: '' }, 'Open a link'), ...spots.map((b) => h('option', { value: b.id }, `Jump to ${nameOf(b)}`)));
-          goes.value = spots.some((b) => b.id === it.to) ? it.to : '';
-          url.hidden = !!goes.value;
-          return [h('input', { type: 'text', value: it.text, placeholder: 'Name', 'aria-label': 'Name', oninput: (e) => { it.text = e.target.value; changed(); } }), goes, url];
-        },
-      })),
+    title: 'Menu', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); }, body: h('div', { style: 'display:contents' },
+      h('div', { className: 'note' }, 'Everything here is optional. Anything left empty is not shown.'),
+      field('Phone', m.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') }),
+      field('Email', m.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') }),
+      field('Location', m.place, set('place'), { type: 'text', placeholder: 'Address or map link' }),
+      section('Social media'),
+      ...SOCIALS.map(([k, name]) => field(name, m.social[k], setSocial(k), { type: 'text', placeholder: '@username or link', ...plain, check: bad((v) => socialUrl(k, v), 'Use a username or a full link') })),
+      section('Links'),
+      ...m.links.map(linkRow),
+      section('Menu button'),
+      fillSwatches('Background', m.bg, set('bg')),
+      inkSwatches('Icon color', m.color, set('color')),
+      seg('Size', [['small', 'Small'], ['cell', 'Full square']], m.size, set('size')),
+      seg('Shape', [['circle', 'Circle'], ['theme', 'Match style'], ['square', 'Square']], m.shape, set('shape')),
+      iconPicker('Icon', m.icon, set('icon'), false, choices)),
   });
+  menuShown = true;
+  draw();
   scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function footerSheet() {
+  select(null);
+  const f = site.footer, set = (k) => (v) => change(() => { site.footer = { ...site.footer, [k]: v }; }, `footer.${k}`);
+  sheet({
+    title: 'Footer', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
+      field('Text', f.text, set('text'), { area: true, placeholder: 'Your name, hours, address…' }),
+      toggle('Show contact and social icons', f.contacts, set('contacts')),
+      h('div', { className: 'note' }, 'Icons come from what you fill in under Menu.'),
+      seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('align')),
+      toggle('Line above', f.line, set('line')),
+      fillSwatches('Background', f.bg, set('bg')),
+      inkSwatches('Text color', f.color, set('color')),
+      h('button', { type: 'button', className: 'line red', onclick: () => { change(() => { site.footer = { ...site.footer, text: '', contacts: false }; }); closeSheet(); } }, ic('trash-2'), 'Remove footer')),
+  });
+  requestAnimationFrame(() => scrollBy({ top: $('.foot', page).getBoundingClientRect().top - innerHeight * 0.2, behavior: 'smooth' }));
+}
+
+/** Keep text and buttons visible when what's behind them changes from light to dark. */
+function legible(t) {
+  const back = backing(t), ink = inkOn(back);
+  return { ...t, fg: contrast(t.fg, back) < 3 ? ink : t.fg, accent: contrast(t.accent, back) < 1.5 ? ink : t.accent };
 }
 
 function styleSheet() {
   select(null);
   const t = site.theme;
-  const set = (k) => (v) => { change(() => { site.theme = { ...site.theme, [k]: v }; }, `theme.${k}`); if (k === 'font') refit('theme.font'); };
-  const photo = async () => { const [p] = await addPhotos(false); if (p) { set('photo')(p.k); styleSheet(); } };
+  const put = (patch, key) => change(() => { site.theme = { ...site.theme, ...patch }; }, key);
+  const set = (k) => (v) => { put({ [k]: v }, `theme.${k}`); if (k === 'font') refit('theme.font'); };
+  const photo = async () => {
+    const [p] = await addPhotos(false);
+    if (!p) return;
+    const now = site.theme;
+    put(legible({ ...now, photo: p.k, ...(now.photo ? {} : { tint: now.tint || '#000000', dim: now.dim || 50 }) }));
+    styleSheet();
+  };
   sheet({
     title: 'Style', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
       h('div', { className: 'themes' }, THEMES.map((p) => h('button', {
         type: 'button', style: `background:${p.bg2 ? `linear-gradient(${p.bg},${p.bg2})` : p.bg};color:${p.fg};font-family:${FONTS[p.font][1].replace(/"/g, "'")}`,
-        onclick: () => { change(() => { site.theme = { ...p, photo: '' }; }); refit(); styleSheet(); },
+        onclick: () => { const { photo: keep, tint, dim } = site.theme; put(legible({ ...p, photo: keep, tint, dim })); refit(); styleSheet(); },
       }, h('b', {}, 'Aa'), h('i', { style: `background:${p.accent}` }), p.name))),
+      section('Background photo'),
+      h('button', { type: 'button', className: 'line', onclick: photo }, ic('image'), t.photo ? 'Replace photo' : 'Choose photo'),
+      t.photo && slider('Overlay strength', t.dim, 0, 100, '%', (v) => put({ dim: v, tint: site.theme.tint || '#000000' }, 'theme.dim'), 'Slide left to show more of the photo, right to make text easier to read.'),
+      t.photo && swatches('Overlay color', [['#000000', 'Black', '#000000'], ['#ffffff', 'White', '#ffffff'], ['#0c2743', 'Navy', '#0c2743'], ['#4a1628', 'Wine', '#4a1628']], t.tint || '#000000', (v) => put(legible({ ...site.theme, tint: v }), 'theme.tint')),
+      t.photo && h('button', { type: 'button', className: 'line', onclick: () => { put(legible({ ...site.theme, photo: '' })); styleSheet(); } }, 'Remove photo'),
+      section('Colors and type'),
       seg('Font', Object.entries(FONTS).map(([k, [n]]) => [k, n]), t.font, set('font')),
-      swatches('Background', THEMES.slice(0, 5).map((p) => [p.bg, p.name, p.bg]), t.bg, set('bg')),
-      swatches('Fade to', [['', 'No fade', '']], t.bg2, set('bg2')),
+      !t.photo && swatches('Background', THEMES.slice(0, 5).map((p) => [p.bg, p.name, p.bg]), t.bg, set('bg')),
+      !t.photo && swatches('Fade to', [['', 'No fade', '']], t.bg2, set('bg2')),
       swatches('Text', [['#1f1f1e', 'Black', '#1f1f1e'], ['#ffffff', 'White', '#ffffff']], t.fg, set('fg')),
       swatches('Accent', ['#1f1f1e', '#0b63ce', '#2b7a3d', '#c2255c', '#b4532a', '#ffd166'].map((c) => [c, c, c]), t.accent, set('accent')),
       seg('Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']], t.corners, set('corners')),
-      seg('Space between squares', [['none', 'None'], ['small', 'Small'], ['medium', 'Medium']], t.spacing, set('spacing')),
-      group('Background photo', h('button', { type: 'button', className: 'line', onclick: photo }, ic('image'), t.photo ? 'Replace photo' : 'Choose photo'),
-        t.photo && h('button', { type: 'button', className: 'line', onclick: () => { set('photo')(''); styleSheet(); } }, 'Remove photo'))),
+      seg('Space between squares', [['none', 'None'], ['small', 'Small'], ['medium', 'Medium']], t.spacing, set('spacing'))),
   });
 }
 
@@ -548,7 +615,7 @@ function show(s) {
   $('#view').innerHTML = renderSite(s);
   $('#view').hidden = false;
   $('#editor').hidden = true;
-  document.body.style.background = s.theme.bg2 || s.theme.bg;
+  document.body.style.background = lastColour(s.theme);
 }
 function preview() {
   const y = scrollY;
@@ -566,9 +633,9 @@ async function visit(code) {
   try {
     const s = await unpack(code);
     document.title = s.name;
-    document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = s.theme.bg; });
+    document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = backing(s.theme); });
     show(s);
-    $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(s.theme.bg2 || s.theme.bg)}` }, h('a', { href: location.pathname }, 'Made with Fourby')));
+    $('#view .site').append(h('div', { className: 'made', style: `color:${inkOn(lastColour(s.theme))}` }, h('a', { href: location.pathname }, 'Made with Fourby')));
   } catch {
     $('#view').hidden = false;
     $('#view').append(h('div', { className: 'lost' }, h('h1', {}, "This link didn't open"), h('p', {}, 'Part of it may have been cut off when it was sent. Ask for it again, or for the site file.'), h('a', { href: location.pathname }, 'Build your own site')));

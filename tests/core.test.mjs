@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
-import { clean, cleanUrl, TEMPLATES } from '../js/model.js';
+import { clean, cleanUrl, TEMPLATES, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
 import { renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
@@ -61,4 +61,24 @@ test('hostile site data comes out harmless', () => {
 });
 test('templates are valid and survive a round trip', () => {
   for (const t of Object.values(TEMPLATES)) { const s = t.make(); valid(s.blocks); assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s); }
+});
+test('menu fields turn into the right links', () => {
+  assert.equal(phoneUrl('(555) 123-4567'), 'tel:5551234567'); assert.equal(phoneUrl('call me'), '');
+  assert.equal(emailUrl('a@b.co'), 'mailto:a@b.co'); assert.equal(emailUrl('b.co'), '');
+  assert.match(placeUrl('12 Main St, Portland'), /^https:\/\/www\.google\.com\/maps.*12%20Main/);
+  assert.equal(socialUrl('instagram', '@maya.l'), 'https://instagram.com/maya.l');
+  assert.equal(socialUrl('tiktok', 'https://tiktok.com/@m'), 'https://tiktok.com/@m');
+  assert.equal(socialUrl('facebook', 'facebook.com/maya'), 'https://facebook.com/maya');
+  assert.equal(socialUrl('x', 'javascript:alert(1)'), '');
+});
+test('the menu always comes out in the same order, without empty items', () => {
+  const html = renderSite(clean({ header: { menu: { links: [{ text: 'LinkA', url: 'a.com' }, {}, { text: 'LinkC', url: 'c.com' }], social: { instagram: 'me' }, place: 'Oslo', email: 'a@b.co', phone: '555 1234' } } }));
+  const nav = html.match(/<nav[\s\S]*?<\/nav>/)[0], at = ['>Call', '>Email', '>Location', 'aria-label="Instagram"', 'LinkA', 'LinkC'].map((t) => nav.indexOf(t));
+  assert.ok(at.every((n, i) => n > (at[i - 1] ?? 0)), String(at));
+  assert.equal(nav.match(/<a /g).length, 6);
+  assert.ok(!renderSite(clean({})).includes('<nav'), 'an empty menu is hidden');
+});
+test('menus from the first version keep all their items', () => {
+  const m = clean({ header: { menu: [{ text: 'Work', to: 'work' }, { text: 'Mail', url: 'a@b.co' }, { text: 'Ring', url: 'tel:5551234' }, { text: '1', url: 'a.com' }, { text: '2', url: 'b.com' }, { text: '3', url: 'c.com' }] } }).header.menu;
+  assert.deepEqual([m.phone, m.email, m.links.map((l) => l.text)], ['5551234', 'a@b.co', ['Work', '1', '2', '3']]);
 });

@@ -1,6 +1,6 @@
 // Two ways out: a link with the whole site packed inside it, or one HTML file.
 import { clean, usedAssets } from './model.js';
-import { renderSite, esc } from './render.js';
+import { renderSite, esc, backing, lastColour } from './render.js';
 import { shrink } from './images.js';
 
 export const COMFORTABLE = 16000; // characters; longer links get a warning
@@ -52,8 +52,8 @@ export async function makeFile(site) {
   const s = trimmed(site);
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>${esc(s.name)}</title><meta name="theme-color" content="${s.theme.bg}">
-<style>html,body{margin:0;height:100%;background:${s.theme.bg2 || s.theme.bg}}
+<title>${esc(s.name)}</title><meta name="theme-color" content="${backing(s.theme)}">
+<style>html,body{margin:0;height:100%;background:${lastColour(s.theme)}}
 ${css}</style></head><body>
 ${renderSite(s)}
 <script type="application/json" id="fourby-data">${JSON.stringify(s).replace(/</g, '\\u003c')}</script>

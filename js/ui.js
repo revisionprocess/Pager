@@ -115,10 +115,18 @@ export function stepper(label, value, lo, hi, on) {
   return h('div', { className: 'step' }, h('span', {}, label), h('div', {}, iconBtn('minus', `${label}: less`, step(-1)), out, iconBtn('plus', `${label}: more`, step(1))));
 }
 
-/** options: [value, name, css colour]. A custom colour is always offered last. */
+export function slider(label, value, lo, hi, unit, on, hint) {
+  const out = h('output', {}, `${value}${unit}`);
+  const input = h('input', { type: 'range', 'aria-label': label, min: lo, max: hi, oninput: (e) => { out.textContent = `${e.target.value}${unit}`; on(Number(e.target.value)); } });
+  input.value = value; // after min and max, which would otherwise clamp it
+  return group(label, h('div', { className: 'rng' }, input, out), hint && h('div', { className: 'note' }, hint));
+}
+export const section = (title) => h('div', { className: 'sect' }, title);
+
+/** options: [value, name, css color]. A custom color is always offered last. */
 export function swatches(label, options, value, on) {
   const row = h('div', { className: 'sw', role: 'group', 'aria-label': label });
-  const custom = h('input', { type: 'color', value: /^#/.test(value) ? value : '#4f7cff', 'aria-label': `${label}: custom colour` });
+  const custom = h('input', { type: 'color', value: /^#/.test(value) ? value : '#4f7cff', 'aria-label': `${label}: custom color` });
   const well = h('label', { className: 'well', title: 'Custom' }, custom);
   const mark = (v) => {
     [...row.querySelectorAll('button')].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));

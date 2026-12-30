@@ -28,6 +28,19 @@ export const THEMES = [
 ];
 
 // Block types: label, icon, default size, smallest width, starting content.
+/** What the drop-down button can show, besides everything in PICKABLE. */
+export const MENU_ICONS = ['menu', 'plus', 'ellipsis', 'chevron-down', 'layout-grid', 'list', 'smile', 'link', 'image'];
+
+// Social networks, in the order they appear: key, name, icon, address before the username.
+export const SOCIALS = [
+  ['instagram', 'Instagram', 'instagram', 'https://instagram.com/'],
+  ['facebook', 'Facebook', 'facebook', 'https://facebook.com/'],
+  ['tiktok', 'TikTok', 'music', 'https://tiktok.com/@'],
+  ['youtube', 'YouTube', 'youtube', 'https://youtube.com/@'],
+  ['x', 'X (Twitter)', 'twitter', 'https://x.com/'],
+  ['linkedin', 'LinkedIn', 'linkedin', 'https://linkedin.com/in/'],
+];
+
 export const TYPES = {
   text: { label: 'Text', icon: 'type', w: 4, h: 1, min: 1, make: () => ({ text: '', style: 'body', align: 'left', valign: 'middle', auto: true }) },
   image: { label: 'Photo', icon: 'image', w: 4, h: 3, min: 1, make: () => ({ src: '', alt: '', fit: 'cover', shape: 'theme', bleed: false, url: '' }) },
@@ -36,7 +49,7 @@ export const TYPES = {
   slides: { label: 'Slideshow', icon: 'gallery-horizontal', w: 4, h: 3, min: 2, make: () => ({ images: [], autoplay: true, bleed: false }) },
   list: { label: 'List', icon: 'list', w: 4, h: 2, min: 2, make: () => ({ items: [{ text: 'First item', url: '' }, { text: 'Second item', url: '' }], marker: 'bullet', auto: true }) },
   icon: { label: 'Icon', icon: 'smile', w: 1, h: 1, min: 1, make: () => ({ icon: 'instagram', url: '', look: 'soft' }) },
-  divider: { label: 'Divider', icon: 'minus', w: 4, h: 1, min: 1, make: () => ({ look: 'line' }) },
+  divider: { label: 'Divider', icon: 'minus', w: 4, h: 1, min: 1, make: () => ({ look: 'line', thick: 2 }) },
 };
 
 export const newBlock = (type, at = {}) => {
@@ -54,6 +67,36 @@ export function cleanUrl(v) {
   if (/^[a-z][a-z\d+.-]*:(?!\d)/i.test(s)) return ''; // javascript:, data: and friends
   return /^[^\s/]+\.[^\s]+$/.test(s) ? 'https://' + s : '';
 }
+
+/** The menu's own fields: people type a number, an address or a username. */
+export const phoneUrl = (v) => {
+  const s = String(v ?? '').replace(/^tel:/i, '');
+  const n = s.replace(/[^\d+]/g, '');
+  return /^[\d\s().+-]+$/.test(s) && n.length > 2 ? `tel:${n}` : '';
+};
+export const emailUrl = (v) => { const u = cleanUrl(v); return /^mailto:/i.test(u) ? u : ''; };
+export const placeUrl = (v) => {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  return /^https?:\/\//i.test(s) ? cleanUrl(s) : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s)}`;
+};
+export const socialUrl = (key, v) => {
+  const s = String(v ?? '').trim(), net = SOCIALS.find((n) => n[0] === key);
+  if (!s || !net) return '';
+  const name = s.replace(/^@/, '');
+  if (/^[\w.-]+$/.test(name) && !/\.(com|net|org|be|me)$/i.test(name)) return net[3] + name;
+  const u = cleanUrl(s);
+  return /^https?:/i.test(u) ? u : '';
+};
+/** The menu's contact entries that are filled in, in their fixed order. */
+export function contacts(menu) {
+  return [
+    ['phone', 'Call', menu.phone, phoneUrl(menu.phone)],
+    ['mail', 'Email', menu.email, emailUrl(menu.email)],
+    ['map-pin', 'Location', menu.place, placeUrl(menu.place)],
+  ].filter((c) => c[3]);
+}
+export const socials = (menu) => SOCIALS.map(([k, name, ic]) => [ic, name, socialUrl(k, menu.social[k])]).filter((c) => c[2]);
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
@@ -83,8 +126,26 @@ function cleanBlock(b, hasAsset) {
     case 'slides': return { ...o, images: images(), autoplay: !!b.autoplay, bleed: !!b.bleed };
     case 'list': return { ...o, items: arr(b.items, 60).map((i) => ({ text: str(i?.text, 500), url: str(i?.url, 2000) })), marker: one(b.marker, ['bullet', 'number', 'check', 'rows'], 'bullet'), auto: b.auto !== false };
     case 'icon': return { ...o, icon: hasIcon(b.icon) ? b.icon : 'star', url: url(), look: one(b.look, ['plain', 'soft', 'solid'], 'soft') };
-    default: return { ...o, look: one(b.look, ['line', 'dots', 'space'], 'line') };
+    default: return { ...o, look: one(b.look, ['line', 'dashed', 'dots', 'space'], 'line'), thick: int(b.thick, 1, 24, 2) };
   }
+}
+
+const paint = (v, named) => (HEX.test(v) ? v : one(v, named, named[0]));
+
+function cleanMenu(raw) {
+  let m = raw && typeof raw === 'object' ? raw : {};
+  if (Array.isArray(m)) { // sites made before the menu had a fixed order
+    const old = m, take = (re) => { const i = old.findIndex((k) => re.test(cleanUrl(k?.url)) && !k.to); return i < 0 ? '' : cleanUrl(old.splice(i, 1)[0].url).replace(re, ''); };
+    m = { phone: take(/^tel:/i), email: take(/^mailto:/i), links: old };
+  }
+  const links = arr(m.links, 20).map((l) => ({ text: str(l?.text, 80), url: str(l?.url, 2000), to: /^[\w-]{1,24}$/.test(l?.to) ? l.to : '' }));
+  while (links.length < 3) links.push({ text: '', url: '', to: '' });
+  return {
+    icon: hasIcon(m.icon) ? m.icon : 'menu', bg: paint(m.bg, ['card', '', 'accent']), color: paint(m.color, ['', 'accent']),
+    shape: one(m.shape, ['circle', 'theme', 'square'], 'circle'), size: one(m.size, ['small', 'cell'], 'small'),
+    phone: str(m.phone, 60), email: str(m.email, 200), place: str(m.place, 300),
+    social: Object.fromEntries(SOCIALS.map(([k]) => [k, str(m.social?.[k], 500)])), links,
+  };
 }
 
 export function clean(raw) {
@@ -94,7 +155,7 @@ export function clean(raw) {
     if (/^[\w-]{1,24}$/.test(k) && k !== '__proto__' && typeof v === 'string' && DATA.test(v)) assets[k] = v;
   }
   const hasAsset = (k) => typeof k === 'string' && Object.hasOwn(assets, k);
-  const t = s.theme || {}, h = s.header || {}, p = THEMES[0];
+  const t = s.theme || {}, h = s.header || {}, f = s.footer || {}, p = THEMES[0];
   const seen = new Set();
   let blocks = arr(s.blocks, 400).map((b) => cleanBlock(b, hasAsset)).filter(Boolean);
   for (const b of blocks) { if (seen.has(b.id)) b.id = uid(); seen.add(b.id); }
@@ -105,11 +166,16 @@ export function clean(raw) {
       name: str(t.name, 20), bg: hex(t.bg, p.bg), bg2: hex(t.bg2), fg: hex(t.fg, p.fg), accent: hex(t.accent, p.accent),
       font: one(t.font, Object.keys(FONTS), 'sans'), corners: one(t.corners, Object.keys(CORNERS), 'soft'),
       spacing: one(t.spacing, Object.keys(SPACING), 'small'), photo: hasAsset(t.photo) ? t.photo : '',
+      tint: hex(t.tint), dim: int(t.dim, 0, 100, 0),
     },
     header: {
       mode: one(h.mode, ['image', 'text', 'none'], 'image'), src: hasAsset(h.src) ? h.src : '', title: str(h.title, 60),
       shape: one(h.shape, ['circle', 'rounded', 'wide'], 'circle'), align: one(h.align, ['left', 'center'], 'left'),
-      menu: arr(h.menu, 20).map((m) => ({ text: str(m?.text, 80), url: str(m?.url, 2000), to: /^[\w-]{1,24}$/.test(m?.to) ? m.to : '' })),
+      menu: cleanMenu(Array.isArray(h.menu) ? h.menu.slice(0, 20) : h.menu),
+    },
+    footer: {
+      text: str(f.text, 1000), align: one(f.align, ['left', 'center', 'right'], 'center'), contacts: !!f.contacts, line: !!f.line,
+      bg: paint(f.bg, ['', 'card', 'accent']), color: paint(f.color, ['', 'accent']),
     },
     blocks, assets,
   };
@@ -129,20 +195,18 @@ export function usedAssets(site) {
   return use;
 }
 
-const site = (name, theme, header, blocks) => clean({ id: uid(), name, theme: THEMES[theme], header, blocks: blocks.map((b) => ({ ...newBlock(b.type), ...b })), assets: {} });
+const site = (name, theme, header, blocks) => clean({ id: uid(), name, theme: THEMES[theme], header, footer: { text: 'Your name', line: true, contacts: true }, blocks: blocks.map((b) => ({ ...newBlock(b.type), ...b })), assets: {} });
 
 export const TEMPLATES = {
-  card: { label: 'Business card', note: 'Photo, intro, contact buttons', icon: 'briefcase', make: () => site('My card', 0,
-    { mode: 'image', shape: 'circle', menu: [{ text: 'About', to: 'about' }, { text: 'Contact', to: 'contact' }] }, [
+  card: { label: 'Business card', note: 'Photo, intro, contact menu', icon: 'briefcase', make: () => site('My card', 0,
+    { mode: 'image', shape: 'circle', menu: { links: [{ text: 'About', to: 'about' }] } }, [
       { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
       { type: 'text', id: 'about', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },
-      { type: 'icon', x: 0, y: 2, icon: 'phone' }, { type: 'icon', x: 1, y: 2, icon: 'mail' },
-      { type: 'icon', x: 2, y: 2, icon: 'instagram' }, { type: 'icon', x: 3, y: 2, icon: 'map-pin' },
-      { type: 'image', y: 3, w: 4, h: 3 },
-      { type: 'button', id: 'contact', y: 6, text: 'Get in touch', icon: 'send' },
+      { type: 'image', y: 2, w: 4, h: 3 },
+      { type: 'button', id: 'contact', y: 5, text: 'Get in touch', icon: 'send' },
     ]) },
   portfolio: { label: 'Portfolio', note: 'Slideshow, gallery, links', icon: 'images', make: () => site('Portfolio', 1,
-    { mode: 'text', title: 'Studio name', menu: [{ text: 'Work', to: 'work' }, { text: 'Contact', to: 'contact' }] }, [
+    { mode: 'text', title: 'Studio name', menu: { icon: 'plus', links: [{ text: 'Work', to: 'work' }, { text: 'Contact', to: 'contact' }] } }, [
       { type: 'slides', y: 0, w: 4, h: 4, bleed: true },
       { type: 'text', id: 'work', y: 4, h: 1, style: 'h2', text: 'Selected work', valign: 'bottom' },
       { type: 'gallery', y: 5, w: 4, h: 4 },
@@ -151,7 +215,7 @@ export const TEMPLATES = {
       { type: 'button', id: 'contact', y: 11, text: 'Email me', look: 'outline', icon: 'mail' },
     ]) },
   profile: { label: 'Profile', note: 'Loud, personal, very 2006', icon: 'heart', make: () => site('My profile', 7,
-    { mode: 'image', shape: 'rounded', menu: [{ text: 'Top friends', to: 'friends' }] }, [
+    { mode: 'image', shape: 'rounded', menu: { links: [{ text: 'Top friends', to: 'friends' }] } }, [
       { type: 'text', y: 0, h: 1, style: 'h1', text: 'your name', valign: 'bottom' },
       { type: 'text', y: 1, w: 2, h: 2, bg: 'card', text: '“status goes here”', align: 'center', auto: false },
       { type: 'list', y: 1, x: 2, w: 2, h: 2, bg: 'accent', auto: false, marker: 'bullet', items: [{ text: 'Music' }, { text: 'Movies' }, { text: 'Heroes' }] },
@@ -159,5 +223,5 @@ export const TEMPLATES = {
       ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ type: 'image', x: i % 4, y: 4 + (i >> 2), w: 1, h: 1 })),
       { type: 'button', y: 6, text: 'Add me', icon: 'user' },
     ]) },
-  blank: { label: 'Blank', note: 'Start from empty squares', icon: 'square', make: () => site('My site', 0, { mode: 'image', menu: [] }, []) },
+  blank: { label: 'Blank', note: 'Start from empty squares', icon: 'square', make: () => site('My site', 0, { mode: 'image' }, []) },
 };

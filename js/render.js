@@ -2,7 +2,7 @@
 // file all use this, so what you build is exactly what people see.
 import { icon } from './icons.js';
 import { rows } from './layout.js';
-import { FONTS, CORNERS, SPACING, cleanUrl } from './model.js';
+import { FONTS, CORNERS, SPACING, cleanUrl, contacts, socials } from './model.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -14,6 +14,17 @@ const lum = (h) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 export const inkOn = (h) => (lum(h) > 0.36 ? '#17171a' : '#ffffff');
+export const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** The plain colour that text sits on: the overlay when there is a background photo. */
+export const backing = (t) => (t.photo && t.tint) || t.bg;
+export const lastColour = (t) => (t.photo && t.tint) || t.bg2 || t.bg;
+
+/** Background and text colour for a block, the menu button or the footer. */
+function paint(bg, color, t) {
+  const fill = bg === 'card' ? 'var(--card)' : bg === 'accent' ? t.accent : bg;
+  const ink = color === 'accent' ? t.accent : color || (bg === 'accent' ? inkOn(t.accent) : bg.startsWith('#') ? inkOn(bg) : '');
+  return { fill, css: `${fill ? `background:${fill};` : ''}${ink ? `color:${ink};--fg:${ink};` : ''}` };
+}
 
 const linkAttrs = (url) => {
   const u = cleanUrl(url);
@@ -52,46 +63,68 @@ const inner = {
     }).join('')}</${tag}></div>`;
   },
   icon: (b) => link(b.url, `ico lk-${b.look}`, icon(b.icon), ` aria-label="${esc(b.icon.replace(/-/g, ' '))}"`),
-  divider: (b) => (b.look === 'space' ? '' : `<div class="hr hr-${b.look}">${b.look === 'dots' ? '<i></i><i></i><i></i>' : ''}</div>`),
+  divider: (b) => (b.look === 'space' ? '' : `<div class="hr hr-${b.look}" style="--k:${b.thick}">${b.look === 'dots' ? '<i></i><i></i><i></i>' : ''}</div>`),
 };
 
 export const blockStyle = (b) => `--x:${b.x};--y:${b.y};--w:${b.w};--h:${b.h}`;
 
 export function blockInner(b, site, edit) {
   const t = site.theme;
-  const fill = b.bg === 'card' ? 'var(--card)' : b.bg === 'accent' ? t.accent : b.bg;
-  const ink = b.color === 'accent' ? t.accent : b.color || (b.bg === 'accent' ? inkOn(t.accent) : b.bg.startsWith('#') ? inkOn(b.bg) : '');
-  const css = `${fill ? `background:${fill};` : ''}${ink ? `color:${ink};--fg:${ink};` : ''}`;
+  const { fill, css } = paint(b.bg, b.color, t);
   const cls = `in in-${b.type}${fill ? ' filled' : ''}${b.bleed ? ` bleed${b.x === 0 ? ' bl' : ''}${b.x + b.w === 4 ? ' br' : ''}` : ''}`;
   return `<div class="${cls}"${css ? ` style="${css}"` : ''}>${inner[b.type](b, site, edit)}</div>`;
 }
 
-export function headerInner(site, edit) {
-  const h = site.header;
+const socialRow = (list, cls) => (list.length
+  ? `<div class="${cls}">${list.map(([ic, name, u]) => `<a${linkAttrs(u)} aria-label="${name}">${icon(ic)}</a>`).join('')}</div>` : '');
+
+/** Always in this order: phone, email, location, social media, then links. Empty ones are left out. */
+function menuItems(m) {
+  const plain = (s) => esc(s.replace(/^(mailto|tel):/i, ''));
+  return contacts(m).map(([ic, name, value, u]) => `<a class="mi"${linkAttrs(u)}>${icon(ic)}<span>${name}<small>${/^https?:/i.test(value) ? 'Open map' : plain(value)}</small></span></a>`).join('')
+    + socialRow(socials(m), 'soc')
+    + m.links.filter((l) => l.text && (l.to || cleanUrl(l.url))).map((l) => `<a class="mi" ${l.to ? `href="#b-${esc(l.to)}" data-jump="${esc(l.to)}"` : linkAttrs(l.url)}><span>${esc(l.text)}</span></a>`).join('');
+}
+
+export function headerInner(site, edit, open) {
+  const h = site.header, m = h.menu;
   let logo = '';
   if (h.mode === 'text') logo = `<div class="logo word"><strong>${esc(h.title || site.name)}</strong></div>`;
   else if (h.mode === 'image') {
     const body = h.src ? img(site, h.src, site.name) : empty('camera', 'Logo or photo', edit);
     if (body) logo = `<div class="logo sh-${h.shape}">${body}</div>`;
   }
-  const items = h.menu.filter((m) => m.text);
-  const menu = items.length || edit
-    ? `<button type="button" class="mbtn" data-menu aria-label="Menu" aria-expanded="false">${icon('menu')}</button>
-<nav class="menu" hidden>${items.map((m) => (m.to ? `<a href="#b-${esc(m.to)}" data-jump="${esc(m.to)}">${esc(m.text)}</a>` : `<a${linkAttrs(m.url)}>${esc(m.text)}</a>`)).join('')}</nav>`
+  const items = menuItems(m);
+  const menu = items || edit
+    ? `<button type="button" class="mbtn mb-${m.size} mb-${m.shape}" style="${paint(m.bg, m.color, site.theme).css}" data-menu aria-label="Menu" aria-expanded="${!!open}">${icon(m.icon)}</button>
+<nav class="menu"${open && items ? '' : ' hidden'}>${items}</nav>`
     : '';
-  return logo || menu ? `<div class="hd hd-${h.align} hd-${logo ? h.mode : 'none'} hd-${h.shape}">${logo}${menu}</div>` : '';
+  return logo || menu ? `<div class="hd hd-${h.align} hd-${logo ? h.mode : 'none'} hd-${h.shape} hm-${m.size}">${logo}${menu}</div>` : '';
+}
+
+export function footerInner(site, edit) {
+  const f = site.footer, m = site.header.menu, text = f.text.trim();
+  const icons = f.contacts ? socialRow([...contacts(m).map(([ic, name, , u]) => [ic, name, u]), ...socials(m)], 'soc') : '';
+  if (!text && !icons) return edit ? '<div class="ft"><div class="ph">Add a footer</div></div>' : '';
+  const { css, fill } = paint(f.bg, f.color, site.theme);
+  return `<div class="ft al-${f.align}${fill ? ' filled' : ''}${f.line ? ' ft-line' : ''}" style="${css}">${icons}${text ? `<p>${esc(f.text)}</p>` : ''}</div>`;
+}
+
+/** The background photo with its colour overlay. It stays put while the page scrolls. */
+export function backdrop(site) {
+  const t = site.theme, src = t.photo && site.assets[t.photo];
+  if (!src) return '';
+  return `<div class="bgp" style="background-image:url(${src})">${t.tint && t.dim ? `<i style="background:${t.tint};opacity:${t.dim / 100}"></i>` : ''}</div>`;
 }
 
 export function siteStyle(site) {
   const t = site.theme;
-  const back = t.photo && site.assets[t.photo]
-    ? `background:${t.bg} url(${site.assets[t.photo]}) center/cover`
-    : `background:${t.bg2 ? `linear-gradient(${t.bg},${t.bg2})` : t.bg}`;
-  return `--bg:${t.bg};--fg:${t.fg};--accent:${t.accent};--on-accent:${inkOn(t.accent)};--r:${CORNERS[t.corners]};--g:${SPACING[t.spacing]};font-family:${FONTS[t.font][1].replace(/"/g, "'")};${back}`;
+  const back = `background:${t.bg2 && !t.photo ? `linear-gradient(${t.bg},${t.bg2})` : backing(t)}`;
+  return `--bg:${backing(t)};--fg:${t.fg};--accent:${t.accent};--on-accent:${inkOn(t.accent)};--r:${CORNERS[t.corners]};--g:${SPACING[t.spacing]};font-family:${FONTS[t.font][1].replace(/"/g, "'")};${back}`;
 }
 
 /** The finished page, as visitors see it. */
 export function renderSite(site) {
-  return `<div class="site" style="${siteStyle(site)}"><div class="phone"><main class="page"><header class="head">${headerInner(site, false)}</header>
-<div class="grid" style="--rows:${rows(site.blocks)}">${site.blocks.slice().sort((a, b) => a.y - b.y || a.x - b.x).map((b) => `<section class="b" id="b-${b.id}" style="${blockStyle(b)}">${blockInner(b, site, false)}</section>`).join('')}</div></main></div></div>`;
+  return `<div class="site" style="${siteStyle(site)}">${backdrop(site)}<div class="phone"><main class="page"><header class="head">${headerInner(site, false)}</header>
+<div class="grid" style="--rows:${rows(site.blocks)}">${site.blocks.slice().sort((a, b) => a.y - b.y || a.x - b.x).map((b) => `<section class="b" id="b-${b.id}" style="${blockStyle(b)}">${blockInner(b, site, false)}</section>`).join('')}</div><footer class="foot">${footerInner(site, false)}</footer></main></div></div>`;
 }

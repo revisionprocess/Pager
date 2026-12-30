@@ -8,9 +8,11 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 
 - **Tap** a block to select it, tap again to edit. **Hold** to pick it up, drag the blue dot to resize.
 - **Tap an empty square** to add something there.
-- Top left is your logo or profile photo (2 squares wide). Top right is a drop-down menu you fill in.
-- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, icon, divider.
-- **Style** has 8 looks plus fonts, colours, fades, corners, spacing and a background photo.
+- Top left is your logo or profile photo (2 squares wide). Top right is the menu button; its icon, color, size and shape can all be changed.
+- **Menu** items always appear in this order, and empty ones are hidden: phone, email, location, social media, link A, link B, link C.
+- The **footer** sits at the very bottom: text, plus optional icons for whatever you filled in under Menu.
+- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, icon, divider (color and thickness).
+- **Style** has 8 looks plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay to keep text readable.
 - Sites save by themselves in the browser on that device.
 
 ## Sharing a site
@@ -37,7 +39,7 @@ Plain HTML, CSS and JavaScript. No build step, no server, no dependencies.
 
 Run it: `python3 -m http.server 8123`, then open http://localhost:8123
 
-Test it: `node --test tests/*.test.mjs` for the core, and `node tests/phone.e2e.cjs` (needs Playwright and the server above) for a full run on an emulated phone.
+Test it: `node --test tests/*.test.mjs` for the core, and `node tests/phone.e2e.cjs` (needs Playwright and the server above) for a full run on an emulated phone (set `PART` to `journey`, `templates` or `features` to run one part).
 
 Pushing to `main` publishes: a workflow runs the core tests and copies `main` to `gh-pages`. Don't edit `gh-pages` by hand.
 
