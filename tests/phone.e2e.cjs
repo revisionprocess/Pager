@@ -30,6 +30,21 @@ let page0, errs;
   };
   const mid = async (loc) => { const r = await loc.boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
   const pos = (sel) => p.locator(sel).first().evaluate((e) => ['--x', '--y', '--w', '--h'].map((k) => +e.style.getPropertyValue(k)));
+  const publish = async () => { await p.locator('.share').tap(); await p.locator('.sheet.on').getByRole('button', { name: 'HTML' }).waitFor(); await p.waitForTimeout(350); };
+  // Save as a file and return where it landed, named like the real thing.
+  const save = async (name) => {
+    const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.sheet.on').getByRole('button', { name }).tap()]);
+    const to = `${await d.path()}-${d.suggestedFilename()}`;
+    await d.saveAs(to);
+    return to;
+  };
+  const visitor = async (path, opts) => {
+    const v = await (await browser.newContext({ ...devices['Pixel 7'], ...opts })).newPage();
+    v.setDefaultTimeout(5000);
+    v.on('pageerror', (e) => errors.push('visitor: ' + e.message));
+    await v.goto(`file://${path}`);
+    return v;
+  };
   // Photos drawn in the page, so the test needs no binary files.
   const photo = async (hue, w = 1200, h = 900) => Buffer.from((await p.evaluate(([hue, w, h]) => {
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d');
@@ -138,30 +153,21 @@ let page0, errs;
   await p.locator('#dock').getByText('Preview').tap(); await shot('11-preview');
   await p.getByRole('button', { name: 'Back to editing' }).tap();
 
-  // Publish: the link opens for someone with an empty browser.
-  await p.evaluate(() => { window.sent = []; navigator.share = async (d) => { window.sent.push(d.files ? d.files.map((f) => `${f.name} ${f.type} ${f.size > 2000}`) : d.url); }; navigator.canShare = () => true; });
-  await p.locator('.share').tap();
-  await p.locator('.sheet.on').getByRole('button', { name: 'Publish', exact: true }).tap();
-  await p.getByRole('button', { name: 'Copy link' }).waitFor();
-  await shot('12-published');
-  const link = await p.locator('.linkbox').textContent();
-  console.log('link length with 8 photos:', link.length);
-  await p.getByRole('button', { name: 'Copy link' }).tap();
-  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), link);
-  await p.getByRole('button', { name: 'Send link' }).tap();
-  await p.getByRole('button', { name: 'PDF' }).tap(); await p.getByRole('button', { name: 'Web page' }).tap(); await p.waitForTimeout(300);
-  assert.deepEqual(await p.evaluate(() => window.sent), [link, ['my-card.pdf application/pdf true'], ['my-card.html text/html true']]);
+  // Save as PDF, HTML and an editable project, through the phone's share sheet and as downloads.
+  await p.evaluate(() => { window.sent = []; navigator.share = async (d) => { window.sent.push(d.files.map((f) => `${f.name} ${f.type} ${f.size > 2000}`)[0]); }; navigator.canShare = () => true; });
+  await publish(); await shot('12-publish');
+  const on = p.locator('.sheet.on');
+  assert.equal(await on.getByText(/link/i).filter({ hasText: 'Copy' }).count(), 0, 'no link export');
+  for (const n of ['PDF', 'HTML', 'Save project file']) await on.getByRole('button', { name: n }).tap();
+  await p.waitForTimeout(500);
+  assert.deepEqual((await p.evaluate(() => window.sent)).sort(), ['my-card.fourby application/octet-stream true', 'my-card.html text/html true', 'my-card.pdf application/pdf true']);
   await p.evaluate(() => { navigator.canShare = undefined; });
-  const save = async (name) => { const [d] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name }).tap()]); return d.path(); };
-  const saved = await save('Web page'), pdf = await save('PDF');
+  const saved = await save('HTML'), pdf = await save('PDF'), project = await save('Save project file');
   if (out) fs.copyFileSync(pdf, `${out}/site.pdf`);
   assert.ok(fs.readFileSync(pdf, 'latin1').includes('/URI(mailto:maya@example.com)'), 'PDF links work');
   await p.locator('.sheet.on .txt').tap();
 
-  const other = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
-  other.setDefaultTimeout(5000);
-  other.on('pageerror', (e) => errors.push('visitor: ' + e.message));
-  await other.goto(link);
+  const other = await visitor(saved);
   assert.equal(await other.locator('h1').textContent(), 'Maya Lindqvist');
   assert.equal(await other.locator('.btn').getAttribute('href'), 'mailto:maya@example.com');
   assert.equal(await other.locator('.btn').evaluate((e) => getComputedStyle(e).color), 'rgb(255, 255, 255)', 'button text stands out');
@@ -170,28 +176,33 @@ let page0, errs;
   await other.locator('[data-zoom]').first().tap(); await shot('15-zoom', other);
   await other.getByRole('button', { name: 'Close photo' }).tap();
   if (out) await other.screenshot({ path: `${out}/16-visitor-full.png`, fullPage: true });
-  await other.goto(link.slice(0, -900)); // the page reloads itself when the link changes
-  await other.getByText("This link didn't open").waitFor();
 
-  // The saved file works by itself and can be opened again.
-  const html = fs.readFileSync(saved, 'utf8');
-  const lone = await (await browser.newContext({ ...devices['iPhone 13'] })).newPage();
-  lone.on('pageerror', (e) => errors.push('file: ' + e.message));
-  await lone.setContent(html);
-  await lone.locator('[data-zoom]').first().tap();
-  assert.ok(await lone.locator('.zoom').isVisible(), 'file works on its own');
+  // Links sent from earlier releases still open; cut-off ones say so.
+  const link = await p.evaluate(async () => {
+    const s = JSON.stringify({ v: 2, name: 'Old', blocks: [{ type: 'text', style: 'h1', text: 'Old link', w: 4, h: 1 }] });
+    const z = new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    return `${location.origin}${location.pathname}#s=${btoa(String.fromCharCode(...z)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  });
+  await other.goto(link); await other.getByText('Old link').waitFor();
+  await other.goto(link.slice(0, -40)); await other.getByText("This link didn't open").waitFor();
+
   await p.reload(); await p.waitForTimeout(500);
   assert.equal(await p.locator('#canvas h1').textContent(), 'Maya Lindqvist', 'work is saved');
   await p.locator('.name').tap(); await shot('17-sites');
-  await choose(() => p.getByRole('button', { name: /saved site file/ }).tap(), { name: 'a.html', mimeType: 'text/html', buffer: Buffer.from(html) });
-  assert.equal(await p.locator('#canvas h1').textContent(), 'Maya Lindqvist', 'file reopens');
+  await choose(() => p.getByRole('button', { name: 'Open a project' }).tap(), project);
+  assert.equal(await p.locator('#canvas h1').textContent(), 'Maya Lindqvist', 'project reopens');
+  assert.equal(await p.locator('#canvas img').count(), 8, 'with its photos'); await p.waitForTimeout(300);
+  await p.locator('.name').tap(); await p.waitForTimeout(400);
+  await choose(() => p.getByRole('button', { name: 'Open a project' }).tap(), saved);
+  assert.equal(await p.locator('#canvas .btn').count(), 1, 'a saved web page reopens too');
   }
   if (!part || part === 'page') {
     // The page ends at the footer, where you drag it to.
     const n = () => p.locator('.grid').evaluate((e) => +e.style.getPropertyValue('--rows'));
     const c = await p.evaluate(() => document.querySelector('.grid').clientWidth / 4);
     assert.equal(await n(), 5, 'no spare rows at the bottom');
-    assert.match(await p.locator('#canvas .foot').textContent(), /Footer/, 'every site has a footer');
+    assert.match(await p.locator('#canvas .foot').textContent(), /The end/, 'every site has a footer');
+    assert.match(await p.locator('#canvas .ctaw').textContent(), /Google review/, 'and a call to action');
     assert.deepEqual(await p.locator('.act button').evaluateAll((l) => l.map((e) => e.dataset.cell)), ['phone', 'email', 'links']);
     const pull = async (by) => { await p.locator('.endbar').evaluate((e) => e.scrollIntoView({ block: 'center', behavior: 'instant' })); await p.waitForTimeout(150); const [x, y] = await mid(p.locator('.endbar')); await drag([x, y], [x, y + by * c]); };
     await pull(2); assert.equal(await n(), 7, 'dragged longer'); await shot('20-longer');
@@ -205,18 +216,55 @@ let page0, errs;
     assert.deepEqual(await pos('.b:has(.ico)'), [2, 5, 1, 1], 'added where tapped');
     await p.locator('.sheet.on .txt').tap(); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(300);
     // Unfinished bits are pointed out, and visitors get no holes.
-    await p.locator('.share').tap(); await p.waitForTimeout(400); await shot('22-publish');
+    await publish(); await shot('22-publish');
     const warn = await p.locator('.warn').textContent();
-    for (const t of ['sample text', '6 plus squares', 'No phone']) assert.ok(warn.includes(t), t);
-    await p.locator('.sheet.on').getByRole('button', { name: 'Publish', exact: true }).tap();
-    const [v] = await Promise.all([ctx.waitForEvent('page'), p.getByRole('link', { name: 'Open' }).tap()]);
-    v.on('pageerror', (e) => errors.push('visitor: ' + e.message));
-    await v.locator('.ft').waitFor();
-    assert.ok((await v.locator('.grid').boundingBox()).height < c * 3.1, 'empty squares leave no gap'); assert.equal(await v.locator('.ft').textContent(), 'Your name'); await shot('23-visitor', v); await v.close();
-    // Editing after publishing says so.
-    await p.locator('.sheet.on .txt').tap(); await p.locator('#dock').getByText('Footer').tap(); await p.waitForTimeout(400);
-    await p.locator('.sheet.on textarea').fill('Hello'); await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
-    await p.locator('.share').tap(); assert.ok(await p.getByText('not published').isVisible()); await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
+    for (const t of ['sample text', '6 plus squares', 'phone button', 'email button', 'links button', 'Google review']) assert.ok(warn.includes(t), t);
+    const v = await visitor(await save('HTML'));
+    assert.ok((await v.locator('.grid').boundingBox()).height < c * 3.4, 'empty squares leave no gap');
+    assert.equal(await v.locator('.ft').textContent(), 'The end'); assert.equal(await v.locator('.act, .cta').count(), 0); await shot('23-visitor', v);
+    await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
+
+    // Accordion and price menu, from the two rows of plus signs.
+    await p.locator('.b:has(.slot)').first().tap(); await p.locator('.tiles').getByText('Accordion').tap(); await p.waitForTimeout(400);
+    const on = p.locator('.sheet.on');
+    assert.deepEqual((await pos('.b:has(.acc)')).filter((_, i) => i !== 3), [0, 2, 4], 'takes the whole row of empty squares');
+    assert.equal(await p.locator('.b:has(.slot)').count(), 2);
+    await on.getByLabel('Title', { exact: true }).first().fill('Do you deliver?');
+    await on.getByLabel('Text shown when opened').first().fill('Yes, anywhere in the city. '.repeat(12));
+    await shot('25-accordion'); await on.locator('.txt').tap(); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(300);
+    await p.locator('.b:has(.slot)').first().tap(); await p.locator('.tiles').getByText('Menu').tap(); await p.waitForTimeout(400);
+    await on.getByLabel(/^Section/).first().fill('Starters');
+    await on.getByLabel('Item', { exact: true }).first().fill('Tomato soup'); await on.getByLabel('Price', { exact: true }).first().fill('$9.50');
+    await on.getByLabel('Description', { exact: true }).first().fill('Roasted tomatoes, basil and grilled bread.');
+    await on.getByRole('button', { name: 'Add item' }).tap(); await on.getByLabel('Item', { exact: true }).last().fill('Garlic bread'); await on.getByLabel('Price', { exact: true }).last().fill('$5');
+    await shot('26-prices'); await on.locator('.txt').tap(); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(300);
+    // In the editor a tap selects an accordion; in Preview it opens.
+    await p.locator('#canvas .b:has(.acc)').scrollIntoViewIfNeeded(); await p.locator('#canvas .b:has(.acc)').tap({ position: { x: 60, y: 28 } }); await p.waitForTimeout(300);
+    assert.equal(await p.locator('#canvas details[open]').count(), 0); await p.locator('#dock').getByText('Done').tap(); await p.waitForTimeout(300);
+    await p.locator('#dock').getByText('Preview').tap(); await p.waitForTimeout(500);
+    await p.locator('details.ac:visible summary').last().tap(); await p.waitForTimeout(300);
+    assert.equal(await p.locator('details.ac[open]').count(), 1, 'opens in Preview'); await shot('29b-preview');
+    await p.getByText('Back to editing').tap(); await p.waitForTimeout(400);
+    // Call to action
+    await p.locator('#canvas .ctaw').scrollIntoViewIfNeeded(); await p.locator('#canvas .ctaw').tap(); await p.waitForTimeout(500);
+    await on.getByLabel('Link', { exact: true }).fill('https://g.page/r/example/review'); await shot('27-cta');
+    await on.locator('.txt').tap(); await p.waitForTimeout(300);
+    await publish(); const page2 = await save('HTML'); const pdf = await save('PDF'); if (out) fs.copyFileSync(pdf, `${out}/menu.pdf`);
+    for (const javaScriptEnabled of [true, false]) { // some phone previews switch scripts off
+      const w = await visitor(page2, { javaScriptEnabled });
+      const cta = await w.locator('.cta').boundingBox(), top = async () => (await w.locator('.b:has(.pl)').boundingBox()).y;
+      assert.ok(cta.width > c * 3.8, 'spans all four squares');
+      assert.equal(await w.locator('.cta').getAttribute('href'), 'https://g.page/r/example/review');
+      assert.match(await w.locator('.cta').evaluate((e) => getComputedStyle(e).textDecorationLine + getComputedStyle(e).color), /^nonergb\(255, 255, 255\)$/);
+      const before = await top();
+      await w.getByText('Do you deliver?').tap(); await w.waitForTimeout(200);
+      const acc = await w.locator('.b:has(.acc)').boundingBox();
+      assert.ok(await top() > before + 40, 'opening pushes the rest down'); assert.ok(await top() >= acc.y + acc.height - 1, 'nothing overlaps');
+      if (out && !javaScriptEnabled) await w.screenshot({ path: `${out}/28-open.png`, fullPage: true });
+      await w.getByText('Do you deliver?').tap(); await w.waitForTimeout(200);
+      assert.ok(Math.abs(await top() - before) < 1, 'and closes again');
+    }
+    await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
     // New sites are the same card, with no template picker.
     await p.locator('.name').tap(); await p.waitForTimeout(400); await p.getByRole('button', { name: 'New site' }).tap(); await p.waitForTimeout(400);
     assert.equal(await p.locator('#canvas h1').textContent(), 'Your name'); assert.equal(await p.locator('.sheet.on').count(), 0);
@@ -265,12 +313,12 @@ let page0, errs;
     assert.equal(await css('#canvas [data-cell=phone]', 'backgroundColor'), 'rgb(255, 209, 102)');
     await shot('33-phone');
     await tab('Email'); await on.getByLabel('Email address').fill('maya@example.com');
-    await on.getByRole('button', { name: 'heart', exact: true }).tap();
+    assert.equal(await on.locator('.icons').count(), 0, 'phone and email keep their own icons');
     await tab('Links');
     assert.deepEqual(await on.locator('.lab').allTextContents(), ['Location', 'Instagram', 'Facebook', 'TikTok', 'YouTube', 'X (Twitter)', 'LinkedIn', 'Link A', 'Link B', 'Link C']);
     for (const [k, v] of [['Location', '12 Main St, Portland'], ['Instagram', '@maya'], ['YouTube', 'maya'], ['Link B name', 'My shop'], ['Link B address', 'shop.example.com']]) await p.getByLabel(k, { exact: true }).fill(v);
     await on.locator('.sh-body').evaluate((e) => e.scrollTo(0, 0)); await shot('34-links');
-    await tab('Button'); await on.getByRole('button', { name: 'plus', exact: true }).tap(); await done();
+    await tab('Button'); await on.getByRole('button', { name: 'globe', exact: true }).tap(); await done();
     assert.ok(await p.locator('#canvas .menu').isHidden(), 'drop-down closes with the sheet'); await shot('34b-top');
 
     // Footer
@@ -278,18 +326,16 @@ let page0, errs;
     await p.locator('.sheet.on textarea').fill('© 2026 Maya Lindqvist\nOpen Tue to Sat');
     await shot('35-footer'); await done();
     await p.getByRole('button', { name: 'Undo' }).tap(); await p.getByRole('button', { name: 'Redo' }).tap();
-    await p.locator('.share').tap(); await p.locator('.sheet.on').getByRole('button', { name: 'Publish', exact: true }).tap(); await p.getByRole('button', { name: 'Copy link' }).waitFor();
-    if (out) { const [d] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'PDF' }).tap()]); fs.copyFileSync(await d.path(), `${out}/card.pdf`); }
-    const v = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
-    v.setDefaultTimeout(5000);
-    v.on('pageerror', (e) => errors.push('visitor: ' + e.message));
-    await v.goto(await p.locator('.linkbox').textContent());
+    await publish();
+    if (out) fs.copyFileSync(await save('PDF'), `${out}/card.pdf`);
+    const v = await visitor(await save('HTML'));
     assert.ok((await v.locator('.head').boundingBox()).y < 2, 'page starts at the top, over the photo');
     assert.deepEqual(await v.locator('.pair a').evaluateAll((l) => l.map((a) => a.getAttribute('href'))), ['tel:5551234567', 'mailto:maya@example.com']);
-    await v.locator('[data-menu]').tap(); await shot('36-visitor-menu', v);
+    assert.equal(await v.locator('.pair a').last().evaluate((e) => getComputedStyle(e).color), await v.locator('.drop summary').evaluate((e) => getComputedStyle(e).color), 'icons match');
+    await v.locator('.drop summary').tap(); await shot('36-visitor-menu', v);
     assert.equal(await v.locator('.ft a, .ft svg').count(), 0, 'footer is words only');
     assert.deepEqual(await v.locator('.menu a').evaluateAll((l) => l.map((a) => a.getAttribute('href'))), ['https://www.google.com/maps/search/?api=1&query=12%20Main%20St%2C%20Portland', 'https://instagram.com/maya', 'https://youtube.com/@maya', 'https://shop.example.com']);
-    await v.locator('[data-menu]').tap(); await v.evaluate(() => scrollTo(0, 9999)); await shot('37-visitor-footer', v);
+    await v.locator('.ft').tap(); assert.ok(await v.locator('.menu').isHidden(), 'tapping away closes the list'); await v.evaluate(() => scrollTo(0, 9999)); await shot('37-visitor-footer', v);
     assert.ok((await v.locator('.ft').textContent()).includes('Open Tue to Sat'));
     const bg = await v.locator('.bgp').boundingBox();
     assert.ok(bg.y <= 1 && bg.y + bg.height >= (await v.evaluate(() => innerHeight)) - 1, 'photo still fills the screen after scrolling');

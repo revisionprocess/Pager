@@ -4,11 +4,8 @@
   if (window.__fourby) return;
   window.__fourby = true;
   const live = (el) => el && !el.closest('[data-editing]');
-  const closeMenus = () => document.querySelectorAll('.menu:not([hidden])').forEach((m) => {
-    if (!live(m)) return;
-    m.hidden = true;
-    m.previousElementSibling.setAttribute('aria-expanded', 'false');
-  });
+  // Menus open by themselves (<details>); this only closes them again.
+  const closeMenus = (except) => document.querySelectorAll('details.drop[open]').forEach((d) => { if (d !== except) d.open = false; });
 
   const zoom = (btn) => {
     const imgs = [...btn.parentElement.querySelectorAll('img')];
@@ -36,14 +33,9 @@
   };
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest?.('[data-menu],[data-zoom]');
-    if (!live(t)) return closeMenus();
-    if (t.dataset.menu !== undefined) {
-      const m = t.nextElementSibling, open = m.hidden;
-      closeMenus();
-      m.hidden = !open;
-      t.setAttribute('aria-expanded', String(open));
-    } else zoom(t);
+    closeMenus(e.target.closest?.('details.drop > summary')?.parentElement);
+    const t = e.target.closest?.('[data-zoom]');
+    if (live(t)) zoom(t);
   });
   addEventListener('keydown', (e) => e.key === 'Escape' && closeMenus());
 

@@ -70,8 +70,8 @@ test('visitors never see holes from empty photo spots, and chosen page length is
   assert.equal(pageRows(finished(s)), 4);
   assert.ok(!renderSite(s).includes('slot'));
 });
-test('every site has a text-only footer, falling back to its name', () => {
-  assert.match(renderSite(clean({ name: 'Maya' })), /<footer class="foot"><div class="ft[^>]*><p>Maya<\/p>/);
+test('every site has a text-only footer, starting as The end', () => {
+  assert.match(renderSite(clean({ name: 'Maya' })), /<footer class="foot"><div class="ft[^>]*><p>The end<\/p>/);
 });
 test('sites from earlier releases drop the sample icons and page jumps, and keep real content', () => {
   const ic = (icon, x, url = '') => ({ id: icon, type: 'icon', icon, x, y: 1, w: 1, h: 1, url });
@@ -108,6 +108,26 @@ test('an untouched card from release 2 becomes the new one, and a filled one is 
   const s = clean(old(''));
   valid(s.blocks);
   assert.deepEqual(s.blocks.map((b) => [b.type, b.x, b.y, b.w]).slice(1), [0, 1, 2, 3].map((x) => ['slot', x, 1, 1]).concat([['slot', 0, 2, 2], ['slot', 2, 2, 2]]));
-  assert.deepEqual([s.header.menu.looks.links.icon, s.header.menu.looks.links.bg, s.header.menu.phone, s.footer.bg], ['plus', '#ffd166', '555 1234', 'card']);
+  assert.deepEqual([s.header.menu.looks.links.icon, s.header.menu.looks.links.bg, s.header.menu.phone, s.footer.bg], ['link', '#ffd166', '555 1234', 'card']);
   assert.equal(clean(old('p')).blocks.length, 3);
+});
+test('the call to action is on every site, and shows once it has a safe link', () => {
+  const s = newCard();
+  assert.equal(s.cta.text, 'Leave us a Google review');
+  assert.ok(!renderSite(s).includes('class="cta"'));
+  s.cta.url = 'g.page/r/abc/review';
+  assert.match(renderSite(s), /<a class="cta"[^>]*href="https:\/\/g\.page\/r\/abc\/review"/);
+  s.cta.url = 'javascript:alert(1)';
+  assert.ok(!renderSite(s).includes('class="cta"'));
+});
+test('accordions and menus are escaped, and leave out empty rows', () => {
+  const s = clean({ blocks: [{ type: 'accordion', w: 4, items: [{ title: '<b>Q', text: '<i>A' }, {}, null] }, { type: 'prices', y: 2, w: 4, fold: true, items: [{ head: true, name: 'Mains' }, { name: 'Soup', price: '$9', text: 'Hot' }, { name: 'Bread', price: '$3' }, {}] }] });
+  const html = renderSite(s);
+  assert.equal(html.match(/<details/g).length, 2); assert.ok(!/<b>Q|<i>A/.test(html));
+  assert.equal(html.match(/class="pm"/g).length, 1); valid(s.blocks);
+});
+test('phone and email can be switched off', () => {
+  const s = clean({ header: { menu: { phone: '5551234', email: 'a@b.co', looks: { phone: { on: false } } } } });
+  const html = renderSite(s);
+  assert.ok(!html.includes('tel:') && html.includes('mailto:a@b.co'));
 });

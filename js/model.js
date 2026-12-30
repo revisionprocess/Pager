@@ -49,6 +49,8 @@ export const TYPES = {
   gallery: { label: 'Gallery', icon: 'layout-grid', w: 4, h: 4, min: 1, make: () => ({ images: [], cols: 2 }) },
   slides: { label: 'Slideshow', icon: 'gallery-horizontal', w: 4, h: 3, min: 2, make: () => ({ images: [], autoplay: true, bleed: false }) },
   list: { label: 'List', icon: 'list', w: 4, h: 2, min: 2, make: () => ({ items: [{ text: 'First item', url: '' }, { text: 'Second item', url: '' }], marker: 'bullet', auto: true }) },
+  accordion: { label: 'Accordion', icon: 'chevron-down', w: 4, h: 2, min: 2, make: () => ({ items: [{ title: 'First question', text: 'Write the answer here.' }, { title: 'Second question', text: 'Write the answer here.' }], auto: true }) },
+  prices: { label: 'Menu', icon: 'utensils', w: 4, h: 3, min: 2, make: () => ({ items: [{ head: true, name: 'Section name' }, { name: 'First item', price: '$10', text: 'Describe it here.' }, { name: 'Second item', price: '$12', text: 'Describe it here.' }], fold: false, auto: true }) },
   icon: { label: 'Icon', icon: 'smile', w: 1, h: 1, min: 1, make: () => ({ icon: 'instagram', url: '', look: 'soft' }) },
   divider: { label: 'Divider', icon: 'minus', w: 4, h: 1, min: 1, make: () => ({ look: 'line', thick: 3 }) },
 };
@@ -91,8 +93,8 @@ export const socialUrl = (key, v) => {
 };
 /** Phone and email, which have their own squares at the top of the page. */
 export const direct = (menu) => [
-  ['phone', 'Call', menu.phone, phoneUrl(menu.phone)],
-  ['mail', 'Email', menu.email, emailUrl(menu.email)],
+  ['phone', 'Call', menu.phone, menu.looks.phone.on && phoneUrl(menu.phone)],
+  ['mail', 'Email', menu.email, menu.looks.email.on && emailUrl(menu.email)],
 ].filter((c) => c[3]);
 export function places(menu) {
   return [
@@ -100,6 +102,8 @@ export function places(menu) {
   ].filter((c) => c[3]);
 }
 export const socials = (menu) => SOCIALS.map(([k, name, ic]) => [ic, name, socialUrl(k, menu.social[k])]).filter((c) => c[2]);
+
+export const CTA_TEXT = 'Leave us a Google review';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const DATA = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
@@ -129,6 +133,8 @@ function cleanBlock(b, hasAsset) {
     case 'gallery': return { ...o, images: images(), cols: int(b.cols, 1, 4, 2) };
     case 'slides': return { ...o, images: images(), autoplay: !!b.autoplay, bleed: !!b.bleed };
     case 'list': return { ...o, items: arr(b.items, 60).map((i) => ({ text: str(i?.text, 500), url: str(i?.url, 2000) })), marker: one(b.marker, ['bullet', 'number', 'check', 'rows'], 'bullet'), auto: b.auto !== false };
+    case 'accordion': return { ...o, items: arr(b.items, 60).map((i) => ({ title: str(i?.title, 300), text: str(i?.text) })), auto: b.auto !== false };
+    case 'prices': return { ...o, items: arr(b.items, 200).map((i) => (i?.head ? { head: true, name: str(i.name, 200) } : { name: str(i?.name, 200), price: str(i?.price, 40), text: str(i?.text, 1500) })), fold: !!b.fold, auto: b.auto !== false };
     case 'icon': return { ...o, icon: hasIcon(b.icon) ? b.icon : 'star', url: url(), look: one(b.look, ['plain', 'soft', 'solid'], 'soft') };
     default: return { ...o, look: one(b.look, ['line', 'dashed', 'dots', 'space'], 'line'), thick: int(b.thick, 1, 40, 2) };
   }
@@ -147,9 +153,10 @@ function cleanMenu(raw) {
   while (links.length < 3) links.push({ text: '', url: '' });
   return {
     shape: one(m.shape, ['theme', 'circle', 'square'], 'theme'),
-    looks: Object.fromEntries(Object.entries({ phone: 'phone', email: 'mail', links: 'chevron-down' }).map(([k, ic]) => {
+    looks: Object.fromEntries(Object.entries({ phone: 'phone', email: 'mail', links: 'link' }).map(([k, ic]) => {
       const l = m.looks?.[k] || {};
-      return [k, { icon: hasIcon(l.icon) ? l.icon : ic, bg: paint(l.bg, ['card', '', 'accent']), color: paint(l.color, ['', 'accent']) }];
+      // Phone and email always look like phone and email; they can only be switched off.
+      return [k, { ...(k === 'links' ? { icon: hasIcon(l.icon) ? l.icon : ic } : { on: l.on !== false }), bg: paint(l.bg, ['card', '', 'accent']), color: paint(l.color, ['', 'accent']) }];
     })),
     phone: str(m.phone, 60), email: str(m.email, 200), place: str(m.place, 300),
     social: Object.fromEntries(SOCIALS.map(([k]) => [k, str(m.social?.[k], 500)])), links,
@@ -188,6 +195,13 @@ function upgrade3(s) {
   return out;
 }
 
+/** Release 4: the links button wears a link icon unless another was picked on purpose. */
+function upgrade4(s) {
+  const m = s.header?.menu, l = m?.looks?.links;
+  if (!l || !['chevron-down', 'plus', 'menu'].includes(l.icon)) return s;
+  return { ...s, header: { ...s.header, menu: { ...m, looks: { ...m.looks, links: { ...l, icon: 'link' } } } } };
+}
+
 /** Four small squares, then two big ones: three rows of places to add things. */
 const plusSigns = (y) => [
   ...[0, 1, 2, 3].map((x) => newBlock('slot', { x, y })),
@@ -209,18 +223,19 @@ export function clean(raw) {
   let s = raw && typeof raw === 'object' ? raw : {};
   if (!(s.v >= 2)) s = upgrade(s);
   if (!(s.v >= 3)) s = upgrade3(s);
+  if (!(s.v >= 4)) s = upgrade4(s);
   const assets = {};
   for (const [k, v] of Object.entries(s.assets || {})) {
     if (/^[\w-]{1,24}$/.test(k) && k !== '__proto__' && typeof v === 'string' && DATA.test(v)) assets[k] = v;
   }
   const hasAsset = (k) => typeof k === 'string' && Object.hasOwn(assets, k);
-  const t = s.theme || {}, h = s.header || {}, f = s.footer || {}, p = THEMES[0];
+  const t = s.theme || {}, h = s.header || {}, f = s.footer || {}, c = s.cta || {}, p = THEMES[0];
   const seen = new Set();
   let blocks = arr(s.blocks, 400).map((b) => cleanBlock(b, hasAsset)).filter(Boolean);
   for (const b of blocks) { if (seen.has(b.id)) b.id = uid(); seen.add(b.id); }
   for (const { id: k } of [...blocks]) blocks = place(blocks, k, {}, { tidy: false }); // no overlaps
   return {
-    v: 3, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
+    v: 4, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
     theme: {
       name: str(t.name, 20), bg: hex(t.bg, p.bg), bg2: hex(t.bg2), fg: hex(t.fg, p.fg), accent: hex(t.accent, p.accent),
       font: one(t.font, Object.keys(FONTS), 'sans'), corners: one(t.corners, Object.keys(CORNERS), 'soft'),
@@ -231,6 +246,10 @@ export function clean(raw) {
       mode: one(h.mode, ['image', 'text', 'none'], 'image'), src: hasAsset(h.src) ? h.src : '', title: str(h.title, 60),
       shape: one(h.shape, ['circle', 'rounded', 'wide'], 'circle'),
       menu: cleanMenu(Array.isArray(h.menu) ? h.menu.slice(0, 20) : h.menu),
+    },
+    cta: {
+      text: str(c.text ?? CTA_TEXT, 120), url: str(c.url, 2000), icon: c.icon === '' ? '' : hasIcon(c.icon) ? c.icon : 'star',
+      bg: paint(c.bg, ['accent', 'card', '']), color: paint(c.color, ['', 'accent']),
     },
     footer: {
       text: str(f.text, 1000), align: one(f.align, ['left', 'center', 'right'], 'center'), line: !!f.line,
@@ -256,7 +275,7 @@ export function usedAssets(site) {
 
 /** Every site starts from this card. */
 export const newCard = () => clean({
-  v: 3, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' },
+  v: 4, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' }, footer: { text: 'The end' },
   blocks: [
     { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
     { type: 'text', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },

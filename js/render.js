@@ -1,7 +1,7 @@
 // Site data in, HTML string out. The editor, the public view and the exported
 // file all use this, so what you build is exactly what people see.
 import { icon } from './icons.js';
-import { FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
+import { CTA_TEXT, FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -62,6 +62,15 @@ const inner = {
       return `<li>${m ? `<span class="mk">${m}</span>` : ''}${a ? `<a${a}>${esc(it.text)}</a>` : `<span>${esc(it.text)}</span>`}${a && b.marker === 'rows' ? icon('chevron-right') : ''}</li>`;
     }).join('')}</${tag}></div>`;
   },
+  // <details> opens by itself, so these work even where scripts are switched off.
+  accordion: (b) => `<div class="t al-left va-top"><div class="fitme acc">${b.items.filter((i) => i.title || i.text).map((i) => `<details class="ac"><summary><span>${esc(i.title)}</span>${icon('chevron-down')}</summary><p>${esc(i.text)}</p></details>`).join('')}</div></div>`,
+  prices: (b) => `<div class="t al-left va-top"><div class="fitme pl">${b.items.map((i) => {
+    if (i.head) return i.name ? `<h3>${esc(i.name)}</h3>` : '';
+    if (!i.name && !i.price && !i.text) return '';
+    const top = `<b>${esc(i.name)}</b>${i.price ? `<span>${esc(i.price)}</span>` : ''}`;
+    return b.fold && i.text ? `<details class="ac pm"><summary>${top}${icon('chevron-down')}</summary><p>${esc(i.text)}</p></details>`
+      : `<div class="pm"><div class="pr">${top}</div>${i.text ? `<p>${esc(i.text)}</p>` : ''}</div>`;
+  }).join('')}</div></div>`,
   icon: (b) => link(b.url, `ico lk-${b.look}`, icon(b.icon), ` aria-label="${esc(b.icon.replace(/-/g, ' '))}"`),
   divider: (b) => (b.look === 'space' ? '' : `<div class="hr hr-${b.look}" style="--k:${b.thick}">${b.look === 'dots' ? '<i></i><i></i><i></i>' : ''}</div>`),
 };
@@ -97,25 +106,32 @@ export function headerInner(site, edit, open) {
   }
   const attrs = (k) => { const l = m.looks[k]; return `class="cellb mb-${m.shape}" style="${paint(l.bg, l.color, site.theme).css}"`; };
   const filled = Object.fromEntries(direct(m).map(([, name, , u]) => [name === 'Call' ? 'phone' : 'email', [name, u]]));
-  const cells = ['phone', 'email'].map((k) => {
-    // A plus sign until it is filled in. In the editor these open their settings instead of calling.
-    if (edit) return `<button type="button" ${attrs(k)} data-cell="${k}" aria-label="${k === 'phone' ? 'Phone' : 'Email'}">${icon(filled[k] ? m.looks[k].icon : 'plus')}</button>`;
-    return filled[k] ? `<a ${attrs(k)}${linkAttrs(filled[k][1])} aria-label="${filled[k][0]}">${icon(m.looks[k].icon)}</a>` : '';
+  const cells = ['phone', 'email'].filter((k) => m.looks[k].on).map((k) => {
+    const pic = icon(k === 'phone' ? 'phone' : 'mail');
+    // In the editor these open their settings instead of calling, and look faint until filled in.
+    if (edit) return `<button type="button" ${attrs(k)} data-cell="${k}"${filled[k] ? '' : ' data-blank'} aria-label="${k === 'phone' ? 'Phone' : 'Email'}">${pic}</button>`;
+    return filled[k] ? `<a ${attrs(k)}${linkAttrs(filled[k][1])} aria-label="${filled[k][0]}">${pic}</a>` : '';
   }).join('');
-  const items = menuItems(m);
-  const drop = items || edit
-    ? `<div class="drop"><button type="button" ${attrs('links')} data-cell="links" data-menu aria-label="Links" aria-expanded="${!!open}">${icon(m.looks.links.icon)}</button><nav class="menu"${open && items ? '' : ' hidden'}>${items}</nav></div>`
-    : '';
+  const items = menuItems(m), face = icon(m.looks.links.icon), nav = `<nav class="menu">${items}</nav>`;
+  const drop = edit ? `<div class="drop"><button type="button" ${attrs('links')} data-cell="links"${items ? '' : ' data-blank'} aria-label="Links">${face}</button>${open && items ? nav : ''}</div>`
+    : items ? `<details class="drop"><summary ${attrs('links')} aria-label="Links">${face}</summary>${nav}</details>` : '';
   const act = cells || drop ? `<div class="act">${cells ? `<div class="pair">${cells}</div>` : ''}${drop}</div>` : '';
   return logo || act ? `<div class="hd hd-${logo ? h.mode : 'none'}">${logo}${act}</div>` : '';
 }
 
-/** Every page ends with this: words only. Left empty, visitors see the page's title. */
-export function footerInner(site, edit) {
+/** The call to action: one full-width button on every site, such as "review us on Google". */
+export function ctaInner(site, edit) {
+  const c = site.cta, a = linkAttrs(c.url);
+  if (!a && !edit) return '';
+  const inside = `${c.icon ? icon(c.icon) : ''}<span>${esc(c.text.trim() || CTA_TEXT)}</span>`;
+  const style = ` style="${paint(c.bg, c.color, site.theme).css}"`;
+  return edit ? `<div class="cta"${style}>${inside}</div>` : `<a class="cta"${style}${a}>${inside}</a>`;
+}
+
+/** Every page ends with this: words only. */
+export function footerInner(site) {
   const f = site.footer, { css } = paint(f.bg, f.color, site.theme);
-  const title = site.blocks.find((b) => b.type === 'text' && b.style === 'h1' && b.text.trim());
-  const text = f.text.trim() ? esc(f.text) : edit ? '<span class="hint">Footer</span>' : esc(title?.text || site.name);
-  return `<div class="ft al-${f.align}${f.line ? ' ft-line' : ''}" style="${css}"><p>${text}</p></div>`;
+  return `<div class="ft al-${f.align}${f.line ? ' ft-line' : ''}" style="${css}"><p>${esc(f.text.trim() ? f.text : 'The end')}</p></div>`;
 }
 
 /** The background photo with its colour overlay. It stays put while the page scrolls. */
@@ -131,9 +147,12 @@ export function siteStyle(site) {
   return `--bg:${backing(t)};--fg:${t.fg};--accent:${t.accent};--on-accent:${inkOn(t.accent)};--r:${CORNERS[t.corners]};--g:${SPACING[t.spacing]};font-family:${FONTS[t.font][1].replace(/"/g, "'")};${back}`;
 }
 
+// Blocks whose words can need more room than planned; the rows around them stretch to fit.
+const GROWS = ['text', 'list', 'accordion', 'prices'];
+
 /** The finished page, as visitors see it. */
 export function renderSite(draft) {
   const site = finished(draft);
   return `<div class="site" style="${siteStyle(site)}">${backdrop(site)}<div class="phone"><main class="page"><header class="head">${headerInner(site, false)}</header>
-<div class="grid" style="--rows:${pageRows(site)}">${site.blocks.slice().sort((a, b) => a.y - b.y || a.x - b.x).map((b) => `<section class="b" id="b-${b.id}" style="${blockStyle(b)}">${blockInner(b, site, false)}</section>`).join('')}</div><footer class="foot">${footerInner(site)}</footer></main></div></div>`;
+<div class="grid flow" style="--rows:${pageRows(site)}">${site.blocks.slice().sort((a, b) => a.y - b.y || a.x - b.x).map((b) => `<section class="b${GROWS.includes(b.type) ? ' grow' : ''}" id="b-${b.id}" style="${blockStyle(b)}">${blockInner(b, site, false)}</section>`).join('')}</div><div class="ctaw">${ctaInner(site)}</div><footer class="foot">${footerInner(site)}</footer></main></div></div>`;
 }

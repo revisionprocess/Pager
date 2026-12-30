@@ -1,11 +1,11 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
-import { place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
-import { TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
-import { blockInner, blockStyle, headerInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
+import { hit, place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
+import { CTA_TEXT, TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
 import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
 import { pick, importFile } from './images.js';
-import { makeLink, makeFile, readFile, unpack, slug, COMFORTABLE } from './share.js';
+import { makeFile, makeProject, readFile, unpack, slug } from './share.js';
 import { makePdf } from './pdf.js';
 import { VERSION, newer, update } from './version.js';
 import * as store from './store.js';
@@ -15,7 +15,7 @@ const block = (id = sel) => site.blocks.find((b) => b.id === id);
 const ic = (n) => h('span', { className: 'i', html: icon(n) });
 
 /* ---------- state ---------- */
-const snap = () => JSON.stringify({ name: site.name, theme: site.theme, header: site.header, footer: site.footer, end: site.end, blocks: site.blocks });
+const snap = () => JSON.stringify({ name: site.name, theme: site.theme, header: site.header, cta: site.cta, footer: site.footer, end: site.end, blocks: site.blocks });
 
 /** Every edit goes through here. Edits sharing a `key` (typing) undo as one step. */
 function change(fn, key = null) {
@@ -56,7 +56,6 @@ document.addEventListener('visibilitychange', () => document.hidden && saveT && 
 async function open(next) {
   if (saveT) await flush();
   site = clean(next);
-  if (next.pub?.url) site.pub = next.pub;
   const use = usedAssets(site); // photos no longer used are dropped on open, so undo stays safe while editing
   for (const k of Object.keys(site.assets)) if (!(k in use)) delete site.assets[k];
   undo = []; redo = []; lastKey = null; sel = null;
@@ -72,7 +71,7 @@ const setHTML = (el, html) => { if (el._html !== html) { el.innerHTML = html; el
 
 function draw(blocks = site.blocks) {
   if (!$('#canvas .site')) {
-    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="endbar" role="slider" tabindex="0" aria-label="Page length in rows"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div><div class="tip">Hold a block to move it. Drag the dashed line to set where your page ends.</div>';
+    $('#canvas').innerHTML = '<div class="site" data-editing><div class="back" style="display:contents"></div><div class="phone"><div class="page"><div class="head"></div><div class="grid"></div><div class="endbar" role="slider" tabindex="0" aria-label="Page length in rows"></div><div class="ctaw" role="button" tabindex="0" aria-label="Call to action"></div><div class="foot" role="button" tabindex="0" aria-label="Footer"></div></div></div></div><div class="tip">Hold a block to move it. Drag the dashed line to set where your page ends.</div>';
     page = $('#canvas .page'); grid = $('#canvas .grid');
     grid.addEventListener('pointerdown', down);
     grid.addEventListener('click', () => { const d = tapped; tapped = null; if (d) tap(d); });
@@ -82,6 +81,8 @@ function draw(blocks = site.blocks) {
       if (c) contactSheet(c.dataset.cell); else logoSheet();
     });
     endbar($('.endbar', page));
+    $('.ctaw', page).addEventListener('click', ctaSheet);
+    $('.ctaw', page).addEventListener('keydown', (e) => e.key === 'Enter' && ctaSheet());
     $('.foot', page).addEventListener('click', footerSheet);
     $('.foot', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet());
   }
@@ -89,7 +90,8 @@ function draw(blocks = site.blocks) {
   if (root._css !== css) { root.setAttribute('style', css); root._css = css; }
   setHTML($('.head', page), headerInner(site, true, menuShown) || `<div class="hd">${icon('camera')}</div>`);
 
-  setHTML($('.foot', page), footerInner(site, true));
+  setHTML($('.foot', page), footerInner(site));
+  setHTML($('.ctaw', page), ctaInner(site, true));
   setHTML($('.back', root), backdrop(site));
 
   const old = new Map([...grid.querySelectorAll('.b')].map((el) => [el.dataset.id, el]));
@@ -343,14 +345,20 @@ function addSheet(at) {
   const slot = at?.type === 'slot' && at;
   const spot = at || (sel ? { x: 0, y: block().y + block().h } : { x: 0, y: rows(site.blocks) });
   const add = (type, extra = {}) => {
-    const min = TYPES[type].min;
-    const b = newBlock(type, slot ? { ...extra, x: slot.x, y: slot.y, w: Math.max(min, slot.w), h: slot.h } : { ...spot, ...extra });
-    if (slot && 'auto' in b) b.auto = false; // keep the size of the square it fills
+    const { min } = TYPES[type];
+    let at4 = null, used = slot ? [slot] : [];
+    if (slot && (type === 'accordion' || type === 'prices')) { // these read best full width, so take in empty neighbours
+      const wide = { id: '', x: 0, y: slot.y, w: COLS, h: slot.h }, met = site.blocks.filter((k) => hit(k, wide));
+      if (met.every((k) => k.type === 'slot')) { at4 = { x: 0, w: COLS }; used = met; }
+    }
+    const b = newBlock(type, slot ? { ...extra, x: slot.x, y: slot.y, w: Math.max(min, slot.w), h: slot.h, ...at4 } : { ...spot, ...extra });
+    if (slot && !at4 && 'auto' in b) b.auto = false; // keep the size of the square it fills
+    const key = `add.${b.id}`;
     change(() => {
-      site.blocks = slot ? place(site.blocks.map((k) => (k.id === slot.id ? b : k)), b.id, {}) : insert(site.blocks, b, min);
+      site.blocks = slot ? place([...site.blocks.filter((k) => !used.includes(k)), b], b.id, {}) : insert(site.blocks, b, min);
       sel = b.id;
-    });
-    if (slot) autofit(b.id);
+    }, key);
+    autofit(b.id, key);
     editSheet(type === 'text');
     if (needsPhotos(b)) fillPhotos(b.id).then(() => sheetOpen() && sel === b.id && editSheet());
   };
@@ -360,7 +368,7 @@ function addSheet(at) {
       tile('Title', 'heading-1', () => add('text', { style: 'h1' })),
       tile('Heading', 'heading-2', () => add('text', { style: 'h2' })),
       tile('Text', 'type', () => add('text')),
-      ...['image', 'gallery', 'slides', 'button', 'list', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
+      ...['image', 'gallery', 'slides', 'button', 'list', 'accordion', 'prices', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
   });
 }
 
@@ -377,6 +385,12 @@ function iconPicker(label, value, on, optional, names = PICKABLE) {
   names.forEach((n) => add(n, ic(n)));
   return group(label, box);
 }
+
+/** One input in a row of a list, writing straight into its item. */
+const entry = (it, k, label, changed, area) => h(area ? 'textarea' : 'input', {
+  type: area ? null : 'text', value: it[k] || '', placeholder: label, 'aria-label': label, autocomplete: 'off', className: area ? 'short' : '',
+  oninput: (e) => { it[k] = e.target.value; changed(); },
+});
 
 function photoStrip(id) {
   const b = block(id);
@@ -428,6 +442,20 @@ function editSheet(focus) {
           h('input', { type: 'text', value: it.url, placeholder: 'Link (optional)', 'aria-label': 'Link', inputMode: 'url', autocapitalize: 'none', oninput: (e) => { it.url = e.target.value; changed(); } })],
       }),
     ],
+    accordion: () => [
+      rowsEditor('Titles and text', structuredClone(b.items), {
+        add: 'Add title', make: () => ({ title: '', text: '' }), on: (items) => set('items', true)(structuredClone(items)),
+        draw: (it, changed) => [entry(it, 'title', 'Title', changed), entry(it, 'text', 'Text shown when opened', changed, true)],
+      }),
+      h('div', { className: 'note' }, 'Visitors tap a title to open or close its text. Try it in Preview.')],
+    prices: () => [
+      toggle('Tap an item to show its description', b.fold, set('fold', true)),
+      rowsEditor('Sections and items', structuredClone(b.items), {
+        add: 'Add item', make: () => ({ name: '', price: '', text: '' }), also: ['Add section name', () => ({ head: true, name: '' })],
+        on: (items) => set('items', true)(structuredClone(items)),
+        draw: (it, changed) => (it.head ? [entry(it, 'name', 'Section, like Starters or Repairs', changed)]
+          : [h('div', { className: 'duo' }, entry(it, 'name', 'Item', changed), entry(it, 'price', 'Price', changed)), entry(it, 'text', 'Description', changed, true)]),
+      })],
     icon: () => [linkField(b.url, set('url')), seg('Look', [['plain', 'Plain'], ['soft', 'Soft'], ['solid', 'Solid']], b.look, set('look')), iconPicker('Icon', b.icon, set('icon'))],
     divider: () => [seg('Look', [['line', 'Line'], ['dashed', 'Dashed'], ['dots', 'Dots'], ['space', 'Blank']], b.look, set('look')),
       slider('Thickness', b.thick, 1, 40, '', set('thick')), inkSwatches('Line color', b.color, set('color'))],
@@ -499,13 +527,15 @@ function contactSheet(tab = contactTab) {
       fillSwatches('Square color', l.bg, setLook(k, 'bg')),
       inkSwatches('Icon color', l.color, setLook(k, 'color')),
       seg('Shape of all three', [['theme', 'Match style'], ['circle', 'Round'], ['square', 'Square']], m.shape, set('shape')),
-      iconPicker('Icon', l.icon, setLook(k, 'icon'), false, [...new Set([...MENU_ICONS, ...PICKABLE])])];
+      k === 'links' && iconPicker('Icon', l.icon, setLook(k, 'icon'), false, [...new Set([...MENU_ICONS, ...PICKABLE])])];
   };
   const tabs = [
     ['phone', 'Phone', () => [
+      toggle('Show the phone button', site.header.menu.looks.phone.on, setLook('phone', 'on')),
       field('Phone number', site.header.menu.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', hint: 'Tapping the square starts a call. Left empty, visitors do not see it.', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') }),
       ...look('phone')]],
     ['email', 'Email', () => [
+      toggle('Show the email button', site.header.menu.looks.email.on, setLook('email', 'on')),
       field('Email address', site.header.menu.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', hint: 'Tapping the square starts an email. Left empty, visitors do not see it.', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') }),
       ...look('email')]],
     ['links', 'Links', () => {
@@ -528,12 +558,27 @@ function contactSheet(tab = contactTab) {
   scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function ctaSheet() {
+  select(null);
+  const c = site.cta, set = (k) => (v) => change(() => { site.cta = { ...site.cta, [k]: v }; }, `cta.${k}`);
+  sheet({
+    title: 'Call to action', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
+      field('Button text', c.text, set('text'), { placeholder: CTA_TEXT }),
+      linkField(c.url, set('url')),
+      h('div', { className: 'note' }, 'For Google reviews: in your Google Business Profile, choose to ask for reviews, copy the link it gives you, and paste it here. Any other link, email or phone number works too.'),
+      fillSwatches('Button color', c.bg, set('bg')),
+      inkSwatches('Text color', c.color, set('color')),
+      iconPicker('Icon', c.icon, set('icon'), true)),
+  });
+  requestAnimationFrame(() => scrollBy({ top: $('.ctaw', page).getBoundingClientRect().top - innerHeight * 0.2, behavior: 'smooth' }));
+}
+
 function footerSheet() {
   select(null);
   const f = site.footer, set = (k) => (v) => change(() => { site.footer = { ...site.footer, [k]: v }; }, `footer.${k}`);
   sheet({
     title: 'Footer', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      field('Text', f.text, set('text'), { area: true, placeholder: 'Your name, hours, anything', hint: 'Words only. Left empty, visitors see your title here.' }),
+      field('Text', f.text, set('text'), { area: true, placeholder: 'The end', hint: 'Words only. Left empty, it says The end.' }),
       seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('align')),
       toggle('Line above', f.line, set('line')),
       fillSwatches('Background', f.bg, set('bg')),
@@ -597,7 +642,7 @@ async function sitesSheet() {
   try { list = (await store.all()).sort((a, b) => b.updated - a.updated); } catch { /* shown as empty */ }
   const row = (s) => h('div', { className: `item${s.id === site.id ? ' now' : ''}` },
     h('button', { type: 'button', onclick: () => { closeSheet(); if (s.id !== site.id) open(s); } }, ic('file-text'), h('span', { style: 'min-width:0' }, h('b', {}, s.name), h('small', {}, new Date(s.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })))),
-    iconBtn('copy', `Copy ${s.name}`, async () => { await store.put({ ...s, pub: null, id: uid(), name: `${s.name} copy`, updated: Date.now() }); sitesSheet(); }),
+    iconBtn('copy', `Copy ${s.name}`, async () => { await store.put({ ...s, id: uid(), name: `${s.name} copy`, updated: Date.now() }); sitesSheet(); }),
     iconBtn('trash-2', `Delete ${s.name}`, async () => {
       if (!confirm(`Delete “${s.name}” from this phone? This can't be undone.`)) return;
       await store.del(s.id);
@@ -609,12 +654,12 @@ async function sitesSheet() {
       field('Name of this site', site.name, (v) => change(() => { site.name = v || 'My site'; }, 'name'), { maxLength: 80 }),
       h('div', { className: 'items' }, list.map(row)),
       h('button', { type: 'button', className: 'big', onclick: async () => { closeSheet(); await open(newCard()); save(); } }, ic('plus'), 'New site'),
-      h('button', { type: 'button', className: 'line', onclick: openFile }, ic('upload'), 'Open a saved site file'),
+      h('button', { type: 'button', className: 'line', onclick: openFile }, ic('upload'), 'Open a project'),
       h('div', { className: 'note' }, 'Sites are kept in this browser, on this device only.', h('br'), `Version ${VERSION}`)),
   });
 }
 async function openFile() {
-  const [f] = await pick(false, '.html,text/html');
+  const [f] = await pick(false, ''); // phones grey out file types they don't know, so allow any
   if (!f) return;
   try {
     const s = readFile(await f.text());
@@ -622,7 +667,7 @@ async function openFile() {
     closeSheet();
     await open({ ...s, id: uid() });
     save();
-  } catch { toast("That file wasn't made with Fourby."); }
+  } catch { toast("That isn't a Fourby project or web page."); }
 }
 /* ---------- publish ---------- */
 /** Things a visitor would notice are unfinished. */
@@ -633,11 +678,11 @@ function unfinished() {
   if (free) out.push(`${free} plus ${free === 1 ? 'square is' : 'squares are'} still empty. Visitors won't see ${free === 1 ? 'it' : 'them'}.`);
   if (site.blocks.some(needsPhotos)) out.push("A photo spot is empty, so it won't show.");
   site.blocks.filter((b) => b.type === 'button' && !cleanUrl(b.url)).forEach((b) => out.push(`The button “${b.text || b.icon}” has no link.`));
-  if (![m.phone, m.email, m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("No phone, email or links yet, so the top right won't show.");
+  if (!cleanUrl(site.cta.url)) out.push(`The “${site.cta.text.trim() || CTA_TEXT}” button has no link, so it won't show.`);
+  for (const [k, make] of [['phone', phoneUrl], ['email', emailUrl]]) if (m.looks[k].on && !make(m[k])) out.push(`The ${k} button is empty, so it won't show.`);
+  if (![m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("The links button is empty, so it won't show.");
   return out;
 }
-const stamp = () => { const s = snap(); let n = 5381; for (let i = 0; i < s.length; i++) n = ((n * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}.${n}`; };
-
 /** Hand a file to the phone's share sheet, or download it. */
 async function deliver(make) {
   let f;
@@ -650,63 +695,22 @@ async function deliver(make) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); } catch {
-    const t = h('textarea', { value: text, style: 'position:fixed;top:0;opacity:0' });
-    (document.querySelector('.sheet.on') || document.body).append(t);
-    t.select(); t.setSelectionRange(0, text.length);
-    const ok = document.execCommand('copy');
-    t.remove();
-    if (!ok) return toast('Press and hold the link to copy it.');
-  }
-  toast('Link copied');
-}
-
 function publishSheet() {
   select(null);
-  const box = h('div', { style: 'display:contents' });
-  const button = (cls, i, label, onclick) => h('button', { type: 'button', className: cls, onclick }, ic(i), label);
-  const publish = async (e) => {
-    const b = e.currentTarget;
-    b.disabled = true; b.lastChild.textContent = 'Publishing…';
-    try {
-      const { url, photos } = await makeLink(site);
-      site.pub = { url, photos, at: Date.now(), stamp: stamp() };
-      await flush();
-    } catch { toast("Couldn't publish in this browser. Update it, or save a file instead."); }
-    paint();
-  };
-  const paint = () => {
-    const p = site.pub, stale = p && p.stamp !== stamp(), todo = unfinished();
-    const warn = todo.length > 0 && h('div', { className: 'warn' }, 'Before you publish:', h('ul', {}, todo.map((t) => h('li', {}, t))));
-    // Made ahead of time: phones only open their share sheet right after a tap.
-    const page = makeFile(site), pdf = makePdf(site).then((b) => new File([b], `${slug(site)}.pdf`, { type: 'application/pdf' }));
-    page.catch(() => {}); pdf.catch(() => {});
-    const parts = [];
-    if (!p || stale) {
-      if (stale) parts.push(h('div', { className: 'live-at old' }, 'You have changes that are not published'));
-      parts.push(warn, button('big', 'globe', p ? 'Publish again' : 'Publish', publish));
-      parts.push(h('div', { className: 'note' }, p ? 'This makes a new link. Links you already sent keep showing the earlier version.' : 'Makes a finished copy of your site with its own link. You can keep editing without changing what people see.'));
-    } else {
-      const long = p.url.length > COMFORTABLE;
-      const send = () => navigator.share({ title: site.name, url: p.url }).catch((e) => e.name !== 'AbortError' && copyText(p.url));
-      parts.push(h('div', { className: 'live-at' }, `Published ${new Date(p.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`),
-        h('div', { className: 'linkbox' }, p.url),
-        navigator.share && button('big', 'share', 'Send link', send),
-        h('div', { className: 'two' }, button(navigator.share ? 'line' : 'big', 'link', 'Copy link', () => copyText(p.url)),
-          h('a', { className: 'line', href: p.url, target: '_blank', rel: 'noopener' }, ic('external-link'), 'Open')),
-        h('div', { className: `note${long ? ' bad' : ''}` }, long
-          ? 'This link is very long because of the photos, and some apps will cut it off. Send a file instead, or use fewer photos.'
-          : `The whole site is inside this link, which makes it long.${p.photos ? ' Photos are made smaller to fit.' : ''} If an app cuts it off, send a file instead.`));
-    }
-    parts.push(section('Save as a file'), h('div', { className: 'two' },
-      button('line', 'file-text', 'PDF', () => deliver(() => pdf)),
-      button('line', 'download', 'Web page', () => deliver(() => page))),
-    h('div', { className: 'note' }, 'Both keep sharp photos and working links. The web page can also be hosted anywhere, or opened here later to keep editing.'));
-    box.replaceChildren(...parts.filter(Boolean));
-  };
-  sheet({ title: 'Publish', body: box });
-  paint();
+  const todo = unfinished();
+  // Made ahead of time: phones only open their share sheet right after a tap.
+  const page = makeFile(site), pdf = makePdf(site).then((b) => new File([b], `${slug(site)}.pdf`, { type: 'application/pdf' }));
+  page.catch(() => {}); pdf.catch(() => {});
+  const button = (cls, i, label, make) => h('button', { type: 'button', className: cls, onclick: () => deliver(make) }, ic(i), label);
+  sheet({
+    title: 'Publish', body: h('div', { style: 'display:contents' },
+      todo.length > 0 && h('div', { className: 'warn' }, 'Before you publish:', h('ul', {}, todo.map((t) => h('li', {}, t)))),
+      group('Save as', h('div', { className: 'two' }, button('big', 'file-text', 'PDF', () => pdf), button('big', 'globe', 'HTML', () => page)),
+        h('div', { className: 'note' }, 'Finished copies to text, AirDrop or email, with sharp photos and working links. HTML is the full page, with a links list and accordions that open. PDF shows everything already open.')),
+      section('Keep it editable'),
+      button('line', 'pencil', 'Save project file', () => makeProject(site)),
+      h('div', { className: 'note' }, 'Your original, for changing later on any device. To open it again, tap your site’s name at the top left, then Open a project.')),
+  });
 }
 
 /* ---------- preview, visiting, start ---------- */

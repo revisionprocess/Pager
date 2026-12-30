@@ -157,7 +157,7 @@ export function swatches(label, options, value, on) {
 }
 
 /** Editable, reorderable rows. draw(item, changed) returns the fields for one row. */
-export function rowsEditor(label, items, { draw, make, add, on }) {
+export function rowsEditor(label, items, { draw, make, add, also, on }) {
   const box = h('div', { className: 'rows' });
   const paint = () => {
     box.replaceChildren(...items.map((it, i) => h('div', { className: 'row' },
@@ -165,7 +165,10 @@ export function rowsEditor(label, items, { draw, make, add, on }) {
       h('div', { className: 'row-b' },
         i > 0 && iconBtn('chevron-up', 'Move up', () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); on(items); paint(); }),
         iconBtn('x', 'Remove', () => { items.splice(i, 1); on(items); paint(); })))),
-    h('button', { type: 'button', className: 'line', onclick: () => { items.push(make()); on(items); paint(); $('.row:last-of-type input', box)?.focus(); } }, ic('plus'), add));
+    ...[[add, make], also].filter(Boolean).map(([name, fresh]) => h('button', { type: 'button', className: 'line', onclick: () => {
+      items.push(fresh()); on(items); paint();
+      [...box.querySelectorAll('.row')].pop().querySelector('input')?.focus();
+    } }, ic('plus'), name)));
   };
   paint();
   return group(label, box);

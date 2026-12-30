@@ -32,8 +32,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .endbar .ic{width:16px;height:16px}
 .endbar.on{color:var(--blue)}.endbar.on::before,.endbar.on::after{border-color:var(--blue)}
 #canvas .page{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#canvas .head,#canvas .foot{cursor:pointer}
-#canvas .foot *{pointer-events:none}
+#canvas .head,#canvas .foot,#canvas .ctaw{cursor:pointer}
+#canvas .foot *,#canvas .ctaw *{pointer-events:none}
+#canvas [data-blank] .ic{opacity:.4}
 #canvas .menu,#canvas .hd *{pointer-events:none}
 #canvas .hd .logo,#canvas .hd .cellb{pointer-events:auto}
 #canvas .grid{background-image:linear-gradient(to right,var(--gl) 1px,transparent 1px),linear-gradient(to bottom,var(--gl) 1px,transparent 1px);background-size:var(--cell) var(--cell);--gl:color-mix(in srgb,var(--fg) 11%,transparent);border-right:1px solid var(--gl)}
@@ -75,6 +76,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .note{font-size:13px;color:var(--dim);line-height:1.4}.note:empty{display:none}.note.bad{color:var(--red)}
 .sheet input:not([type]),.sheet input[type=text],.sheet input[type=url],.sheet textarea{width:100%;min-height:46px;padding:11px 13px;border:1px solid var(--line);border-radius:11px;background:var(--ui);font-size:16px;resize:none;field-sizing:content}
 .sheet textarea{min-height:92px;max-height:180px}
+.sheet textarea.short{min-height:46px}
+.duo{display:grid;grid-template-columns:1fr 92px;gap:6px}
 .seg{display:flex;background:var(--ui2);border-radius:11px;padding:3px;gap:2px}
 .seg button{flex:1;min-width:0;min-height:40px;padding:0 4px;border-radius:9px;font-size:14px;font-weight:500;display:grid;place-items:center}
 .seg button[aria-pressed=true]{background:var(--ui);box-shadow:0 1px 3px rgb(0 0 0/.16);font-weight:600}
@@ -92,9 +95,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .warn{background:var(--ui2);border-radius:11px;padding:11px 13px;font-size:14px}
 .warn ul{margin:4px 0 0;padding-left:18px}
 .sheet a.line{color:inherit;text-decoration:none}
-.live-at{display:flex;align-items:center;gap:8px;font-weight:600}
-.live-at::before{content:"";width:9px;height:9px;border-radius:50%;background:#2f9e5b}
-.live-at.old::before{background:#d98e04}
 .sect{margin:8px 0 -8px;font-size:15px;font-weight:650;border-top:1px solid var(--line);padding-top:18px}
 .sw{display:flex;flex-wrap:wrap;gap:12px;padding:4px}
 .sheet .sw button,.well{width:38px;height:38px;border-radius:50%;border:1px solid rgb(128 128 128/.35);position:relative;cursor:pointer}
@@ -138,7 +138,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .item small{color:var(--dim);font-size:13px}
 .item .i{flex:none}
 .sheet .item.now b::after{content:" · open";color:var(--dim);font-weight:400}
-.linkbox{font:13px/1.4 ui-monospace,Menlo,monospace;color:var(--dim);background:var(--ui2);border-radius:11px;padding:11px 13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 
 #toast{position:fixed;z-index:200;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translate(-50%,-16px);background:var(--ink);color:var(--ui);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:.2s;max-width:88vw;text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}

@@ -9,10 +9,11 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 - **Tap** a block to select it, tap again to edit. **Hold** to pick it up, drag the blue dot to resize.
 - **Tap an empty square** to add something there.
 - **Plus signs** are places to add anything: tap one and pick what goes there. Visitors never see the empty ones.
-- Top left is your logo or profile photo (2 squares wide). Top right is a phone square, an email square and a wide links button, each with its own icon and colors.
+- Top left is your logo or profile photo (2 squares wide). Top right is a phone square, an email square and a wide links button, each with its own colors. Phone and email can be switched off.
 - The **links button** opens a list that is always in this order, leaving out anything empty: location, social media, link A, link B, link C.
-- Every page ends with a **footer**, words only.
-- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, icon, divider (color and thickness).
+- Every page has a full-width **call to action** button, made for Google review links. It shows to visitors once it has a link.
+- Every page ends with a **footer**, words only. It starts as “The end”.
+- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, accordion, menu with prices, icon, divider (color and thickness).
 - **Style** has 8 looks plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay to keep text readable.
 - Drag the dashed **Page ends here** line up or down to set how long the page is.
 - Every new site starts from the same business card.
@@ -20,13 +21,13 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 
 ## Publishing a site
 
-**Publish** makes a finished copy, separate from the draft you keep editing.
-
-| Way | What it is | Good to know |
+| Save as | What it is | Good to know |
 |---|---|---|
-| Link | The whole site is packed into the link itself; nothing is uploaded | Long, and photos are shrunk to fit. Publishing again makes a new link |
-| PDF | One page with sharp photos and working links | Contact details are written out in full above the footer |
-| Web page | One `.html` file with sharp photos | Host it anywhere, or open it in Fourby to keep editing |
+| PDF | One page with sharp photos and working links | Everything is written out in full: contact details, accordions, menu descriptions |
+| HTML | One `.html` file with sharp photos | Links list and accordions work even where scripts are blocked. Host it anywhere |
+| Project file | One `.fourby` file, the editable original | Open it on any device: tap the site's name, then **Open a project** |
+
+Links made by earlier releases still open.
 
 For a short permanent address, put a saved file in this repo as `sites/<name>/index.html`; it appears at `…/mobile-grid-website-builder/sites/<name>/`.
 
@@ -37,11 +38,11 @@ Plain HTML, CSS and JavaScript. No build step, no server, no dependencies.
 | File | Job |
 |---|---|
 | `js/layout.js` | Grid engine: moving, resizing, making room |
-| `js/model.js` | Block types, themes, templates, and cleaning of untrusted data |
+| `js/model.js` | Block types, themes, and cleaning of untrusted data |
 | `js/render.js` + `css/site.css` | Turns a site into HTML; shared by editor, visitors and saved files |
 | `js/runtime.js` | Menu, slideshow and photo viewer on finished sites |
 | `js/app.js`, `js/ui.js`, `css/app.css` | The editor |
-| `js/share.js`, `js/pdf.js`, `js/images.js`, `js/store.js` | Links and files, PDF, photo shrinking, saving |
+| `js/share.js`, `js/pdf.js`, `js/images.js`, `js/store.js` | Saved files, PDF, photo shrinking, saving |
 | `js/version.js`, `tools/stamp.mjs` | Keeps phones on the newest release |
 
 Run it: `python3 -m http.server 8123`, then open http://localhost:8123

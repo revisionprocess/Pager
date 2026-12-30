@@ -91,7 +91,7 @@ function paint(ctx, el, at, svgs) {
     ctx.save(); ctx.globalAlpha *= 0.3; ctx.fillStyle = cs.color; ctx.fillRect(r.x + pad, r.y, r.width - pad * 2, 1); ctx.restore();
   }
   if (cls.contains('lk-outline')) { box(ctx, { x: r.x + 1, y: r.y + 1, width: r.width - 2, height: r.height - 2 }, radius); ctx.lineWidth = 1.5; ctx.strokeStyle = cs.color; ctx.stroke(); }
-  if (el.tagName === 'LI' && parseFloat(cs.borderBottomWidth)) line(r.y + r.height, 1, cs.borderBottomColor);
+  if (el.matches('li,.ac') && parseFloat(cs.borderBottomWidth)) line(r.y + r.height, 1, cs.borderBottomColor);
   if (cs.overflowX !== 'visible') { box(ctx, r, radius); ctx.clip(); }
   for (const n of el.childNodes) {
     if (n.nodeType === 3 && n.data.trim()) words(ctx, n, cs, at);
@@ -129,6 +129,7 @@ export async function makePdf(site) {
   try {
     // Nothing opens in a PDF, so contact details are written out in full above the footer.
     host.querySelector('.drop')?.remove();
+    host.querySelectorAll('details').forEach((d) => { d.open = true; });
     const list = contactList(site.header.menu);
     if (list) {
       const nav = document.createElement('nav');
