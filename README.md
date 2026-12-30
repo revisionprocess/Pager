@@ -9,7 +9,7 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 - **Tap** a block to select it, tap again to edit. **Hold** to pick it up, drag the blue dot to resize.
 - **Tap an empty square** to add something there.
 - **Plus signs** are places to add anything: tap one and pick what goes there. Visitors never see the empty ones.
-- Top left is your logo or profile photo (2 squares wide). Top right is a phone square, an email square and a wide links button, each with its own colors. Phone and email can be switched off.
+- Top left is your logo or profile photo (2 squares wide). Top right is a phone square, an email square and a wide links button, each with its own colors. Any of the three can be switched off; with all of them off, a “Wide logo” spans all 4 squares.
 - The **links button** opens a list that is always in this order, leaving out anything empty: location, social media, link A, link B, link C.
 - Every page has a full-width **call to action** button, made for Google review links. It shows to visitors once it has a link.
 - Every page ends with a **footer**, words only. It starts as “The end”.

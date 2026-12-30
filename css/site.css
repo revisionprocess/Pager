@@ -31,6 +31,10 @@ a.cellb:active,summary.cellb:active,a.cta:active{opacity:.7}
 .logo.sh-rounded{border-radius:calc(28 * var(--u))}
 .logo.sh-wide{aspect-ratio:2.2}
 .logo.sh-wide img{object-fit:contain;object-position:left center}
+/* With no buttons beside it, a wide logo takes all four squares, at its own height. */
+.hd-solo .logo.sh-wide{width:100%;aspect-ratio:auto}
+.hd-solo .logo.sh-wide img{height:auto;max-height:calc(4 * var(--cell));object-position:center}
+.hd-solo .logo.sh-wide .ph{height:auto;aspect-ratio:2.2}
 .logo.word{width:auto;max-width:var(--half);aspect-ratio:auto;font-size:calc(22 * var(--u));line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}
 .menu{position:absolute;z-index:20;top:calc(100% + 6 * var(--u));right:0;min-width:max(100%,calc(236 * var(--u)));max-width:80cqw;padding:calc(6 * var(--u));
   background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 12%,transparent);border-radius:calc(14 * var(--u));box-shadow:0 12px 32px rgb(0 0 0/.18)}

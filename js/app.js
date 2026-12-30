@@ -491,6 +491,7 @@ function logoSheet() {
       seg('Show', [['image', 'Photo'], ['text', 'Name'], ['none', 'Nothing']], hd.mode, mode),
       hd.mode === 'image' && h('button', { type: 'button', className: hd.src ? 'line' : 'big', onclick: choose }, ic('camera'), hd.src ? 'Replace photo' : 'Choose photo'),
       hd.mode === 'image' && seg('Shape', [['circle', 'Circle'], ['rounded', 'Rounded'], ['wide', 'Wide logo']], hd.shape, set('shape')),
+      hd.mode === 'image' && h('div', { className: 'note' }, 'A wide logo fills all 4 squares when the phone, email and links buttons are switched off in Contact.'),
       hd.mode === 'text' && field('Name', hd.title, set('title', 'title'), { placeholder: site.name })),
   });
   scrollTo({ top: 0, behavior: 'smooth' });
@@ -541,6 +542,7 @@ function contactSheet(tab = contactTab) {
     ['links', 'Links', () => {
       const m = site.header.menu;
       return [
+        toggle('Show the links button', m.looks.links.on, setLook('links', 'on')),
         h('div', { className: 'note' }, 'These open from the wide button. All are optional, and always in this order.'),
         field('Location', m.place, set('place'), { type: 'text', placeholder: 'Address or map link' }),
         section('Social media'),
@@ -680,7 +682,7 @@ function unfinished() {
   site.blocks.filter((b) => b.type === 'button' && !cleanUrl(b.url)).forEach((b) => out.push(`The button “${b.text || b.icon}” has no link.`));
   if (!cleanUrl(site.cta.url)) out.push(`The “${site.cta.text.trim() || CTA_TEXT}” button has no link, so it won't show.`);
   for (const [k, make] of [['phone', phoneUrl], ['email', emailUrl]]) if (m.looks[k].on && !make(m[k])) out.push(`The ${k} button is empty, so it won't show.`);
-  if (![m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("The links button is empty, so it won't show.");
+  if (m.looks.links.on && ![m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("The links button is empty, so it won't show.");
   return out;
 }
 /** Hand a file to the phone's share sheet, or download it. */

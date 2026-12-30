@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
 import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
-import { renderSite } from '../js/render.js';
+import { contactList, renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
 const at = (bs, id) => { const b = bs.find((k) => k.id === id); return [b.x, b.y, b.w, b.h]; };
@@ -125,6 +125,15 @@ test('accordions and menus are escaped, and leave out empty rows', () => {
   const html = renderSite(s);
   assert.equal(html.match(/<details/g).length, 2); assert.ok(!/<b>Q|<i>A/.test(html));
   assert.equal(html.match(/class="pm"/g).length, 1); valid(s.blocks);
+});
+test('the links button can be switched off, and a wide logo takes the space', () => {
+  const off = { on: false }, make = (looks) => clean({ assets: { a: 'data:image/png;base64,AAAA' }, header: { mode: 'image', src: 'a', shape: 'wide', menu: { place: '12 Main St', phone: '5551234', looks } } });
+  const one = make({ links: off }), none = make({ links: off, phone: off, email: off });
+  assert.ok(!renderSite(one).includes('class="drop"') && renderSite(one).includes('tel:') && !renderSite(one).includes('hd-solo'));
+  assert.equal(contactList(one.header.menu).includes('Main St'), false);
+  assert.ok(renderSite(none).includes('hd-solo') && !renderSite(none).includes('class="act"'));
+  assert.equal(clean(none).header.menu.looks.links.on, false, 'stays off after saving');
+  assert.equal(clean({}).header.menu.looks.links.on, true);
 });
 test('phone and email can be switched off', () => {
   const s = clean({ header: { menu: { phone: '5551234', email: 'a@b.co', looks: { phone: { on: false } } } } });

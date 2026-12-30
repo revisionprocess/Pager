@@ -155,8 +155,8 @@ function cleanMenu(raw) {
     shape: one(m.shape, ['theme', 'circle', 'square'], 'theme'),
     looks: Object.fromEntries(Object.entries({ phone: 'phone', email: 'mail', links: 'link' }).map(([k, ic]) => {
       const l = m.looks?.[k] || {};
-      // Phone and email always look like phone and email; they can only be switched off.
-      return [k, { ...(k === 'links' ? { icon: hasIcon(l.icon) ? l.icon : ic } : { on: l.on !== false }), bg: paint(l.bg, ['card', '', 'accent']), color: paint(l.color, ['', 'accent']) }];
+      // All three can be switched off. Only the links button can change its icon.
+      return [k, { on: l.on !== false, ...(k === 'links' && { icon: hasIcon(l.icon) ? l.icon : ic }), bg: paint(l.bg, ['card', '', 'accent']), color: paint(l.color, ['', 'accent']) }];
     })),
     phone: str(m.phone, 60), email: str(m.email, 200), place: str(m.place, 300),
     social: Object.fromEntries(SOCIALS.map(([k]) => [k, str(m.social?.[k], 500)])), links,
@@ -264,7 +264,7 @@ export function usedAssets(site) {
   const use = {};
   const add = (k, w) => { if (k) use[k] = Math.max(use[k] || 0, w); };
   add(site.theme.photo, 4);
-  if (site.header.mode === 'image') add(site.header.src, 2);
+  if (site.header.mode === 'image') add(site.header.src, site.header.shape === 'wide' ? 4 : 2);
   for (const b of site.blocks) {
     if (b.type === 'image') add(b.src, b.w);
     if (b.type === 'slides') b.images.forEach((k) => add(k, b.w));

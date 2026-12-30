@@ -326,6 +326,19 @@ let page0, errs;
     await p.locator('.sheet.on textarea').fill('© 2026 Maya Lindqvist\nOpen Tue to Sat');
     await shot('35-footer'); await done();
     await p.getByRole('button', { name: 'Undo' }).tap(); await p.getByRole('button', { name: 'Redo' }).tap();
+    // Switch the buttons off one by one; with none left, a wide logo spans all four squares.
+    const flip = async (k) => { await p.locator('#dock').getByText('Contact').tap(); await p.waitForTimeout(400); await p.locator('.sheet.on').getByText(k, { exact: true }).first().tap(); await p.waitForTimeout(200);
+      await p.locator('.sheet.on').getByText(`Show the ${k.toLowerCase()} button`).tap(); await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(400); };
+    const c = await p.locator('#canvas .grid').evaluate((e) => e.offsetWidth / 4);
+    const wide = async () => (await p.locator('#canvas .logo').boundingBox()).width;
+    await p.locator('#canvas .logo').tap(); await choose(() => p.getByRole('button', { name: 'Choose photo' }).tap(), await file(60, 1200, 400)); await p.waitForTimeout(400);
+    await p.locator('.sheet.on').getByText('Wide logo', { exact: true }).tap(); await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(400);
+    await flip('Links'); assert.equal(await p.locator('#canvas .drop').count(), 0, 'links button removed'); await shot('39-nolinks');
+    assert.ok(await wide() < c * 2.1, 'half width while a button is left');
+    await flip('Phone'); await flip('Email'); assert.ok(await wide() > c * 3.8, 'all four squares'); await shot('40-widelogo');
+    await publish(); { const w = await visitor(await save('HTML')); assert.ok((await w.locator('.logo').boundingBox()).width > c * 3.8); await shot('41-visitor-wide', w); if (out) fs.copyFileSync(await save('PDF'), `${out}/wide.pdf`); }
+    await p.locator('.sheet.on .txt').tap(); await p.waitForTimeout(300);
+    await flip('Links'); await flip('Phone'); await flip('Email'); assert.equal(await p.locator('#canvas .cellb').count(), 3, 'and back again');
     await publish();
     if (out) fs.copyFileSync(await save('PDF'), `${out}/card.pdf`);
     const v = await visitor(await save('HTML'));

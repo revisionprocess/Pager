@@ -94,7 +94,7 @@ function menuItems(m) {
     + m.links.filter((l) => l.text && cleanUrl(l.url)).map((l) => `<a class="mi"${linkAttrs(l.url)}><span>${esc(l.text)}</span></a>`).join('');
 }
 /** Every way to get in touch as one list, for paper. */
-export const contactList = (m) => direct(m).map(row).join('') + menuItems(m);
+export const contactList = (m) => direct(m).map(row).join('') + (m.looks.links.on ? menuItems(m) : '');
 
 export function headerInner(site, edit, open) {
   const h = site.header, m = h.menu;
@@ -113,10 +113,10 @@ export function headerInner(site, edit, open) {
     return filled[k] ? `<a ${attrs(k)}${linkAttrs(filled[k][1])} aria-label="${filled[k][0]}">${pic}</a>` : '';
   }).join('');
   const items = menuItems(m), face = icon(m.looks.links.icon), nav = `<nav class="menu">${items}</nav>`;
-  const drop = edit ? `<div class="drop"><button type="button" ${attrs('links')} data-cell="links"${items ? '' : ' data-blank'} aria-label="Links">${face}</button>${open && items ? nav : ''}</div>`
+  const drop = !m.looks.links.on ? '' : edit ? `<div class="drop"><button type="button" ${attrs('links')} data-cell="links"${items ? '' : ' data-blank'} aria-label="Links">${face}</button>${open && items ? nav : ''}</div>`
     : items ? `<details class="drop"><summary ${attrs('links')} aria-label="Links">${face}</summary>${nav}</details>` : '';
   const act = cells || drop ? `<div class="act">${cells ? `<div class="pair">${cells}</div>` : ''}${drop}</div>` : '';
-  return logo || act ? `<div class="hd hd-${logo ? h.mode : 'none'}">${logo}${act}</div>` : '';
+  return logo || act ? `<div class="hd hd-${logo ? h.mode : 'none'}${act ? '' : ' hd-solo'}">${logo}${act}</div>` : '';
 }
 
 /** The call to action: one full-width button on every site, such as "review us on Google". */
