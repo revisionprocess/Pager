@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { place, insert, remove, setHeight, hit, COLS } from '../js/layout.js';
 import { clean, cleanUrl, newCard, finished, pageRows, phoneUrl, emailUrl, placeUrl, socialUrl } from '../js/model.js';
-import { calendarMonths, chartRows } from '../js/model.js';
+import { eventsInOrder, googleUrl, chartRows } from '../js/model.js';
 import { contactList, renderSite } from '../js/render.js';
 
 const B = (id, x, y, w, h) => ({ id, x, y, w, h });
@@ -141,20 +141,26 @@ test('accordion text keeps its paragraphs', () => {
   assert.equal(html.match(/<p>/g).length - 1, 3); // the footer has one too
   assert.ok(html.includes('<p>One\nstill one</p><p>Two</p><p>Three</p>'));
 });
-test('a form needs somewhere safe to send answers', () => {
-  const make = (to, email = '') => renderSite(clean({ header: { menu: { email } }, blocks: [{ type: 'form', w: 4, to, fields: [{ label: '"><b>Name', kind: 'short', need: true }, { label: 'Size', kind: 'choice', options: 'S, <i>M' }] }] }));
-  for (const bad of ['', 'javascript:alert(1)', 'http://plain.example.com', '555 123 4567']) assert.ok(!make(bad).includes('<form'), bad);
-  assert.match(make('jo@x.com'), /<form[^>]*data-mail="mailto:jo@x\.com"/);
-  assert.match(make('', 'me@x.com'), /data-mail="mailto:me@x\.com"/, 'uses the site email');
-  const html = make('https://formspree.io/f/abc');
-  assert.match(html, /action="https:\/\/formspree\.io\/f\/abc" method="post"/);
-  assert.ok(!/<b>Name|<i>M/.test(html) && html.includes('required'));
+test('forms from the release that had them are taken out, closing the space', () => {
+  const s = clean({ blocks: [{ type: 'text', text: 'A', w: 4, h: 1, y: 0 }, { type: 'form', w: 4, h: 5, y: 1, to: 'https://x.com' }, { type: 'text', text: 'B', w: 4, h: 1, y: 6 }] });
+  assert.deepEqual(s.blocks.map((b) => [b.type, b.text, b.y]), [['text', 'A', 0], ['text', 'B', 1]]);
 });
-test('calendars skip past months and dates that do not exist', () => {
-  const b = clean({ blocks: [{ type: 'calendar', w: 4, events: [{ date: '2027-03-09', title: 'B' }, { date: '2027-02-30', title: 'No' }, { date: '2026-01-05', title: 'Old' }, { date: '2027-01-15', title: 'A' }] }] }).blocks[0];
-  assert.deepEqual(calendarMonths(b, new Date(2026, 11, 30)).map(([k, l]) => [k, l.map((e) => e.title)]), [['2027-01', ['A']], ['2027-03', ['B']]]);
-  assert.deepEqual(calendarMonths(b, new Date(2030, 0, 1)).map(([k]) => k), ['2027-03']);
-  assert.ok(!renderSite(clean({ blocks: [{ type: 'calendar', w: 4 }] })).includes('cal-m'), 'an empty one is hidden');
+test('events run in date and time order, as a list with no month view', () => {
+  const s = clean({ blocks: [{ type: 'calendar', w: 4, events: [
+    { date: '2027-03-09', title: 'C', text: 'One\n\nTwo <b>' }, { date: '2027-02-30', title: 'No such day' }, { date: '2027-01-15', time: '6:30 PM', title: 'B' }, { date: '2027-01-15', time: '9 AM', title: 'A' }] }] });
+  assert.deepEqual(eventsInOrder(s.blocks[0]).map((e) => e.title), ['A', 'B', 'C']);
+  const html = renderSite(s);
+  assert.match(html, /<details class="ac"><summary><span>C<small>Tuesday, March 9, 2027<\/small>.*<p>One<\/p><p>Two &#60;b&#62;<\/p><\/details>/);
+  assert.ok(html.includes('Friday, January 15, 2027 · 9 AM') && !html.includes('cal-') && !html.includes('No such day'));
+  assert.equal(html.match(/<details/g).length, 1, 'nothing to open without a description');
+  assert.ok(!renderSite(clean({ blocks: [{ type: 'calendar', w: 4 }] })).includes('evs'), 'an empty one is hidden');
+});
+test('Google Calendar links in every form people copy them, but never the secret one', () => {
+  const id = 'abc@group.calendar.google.com', embed = 'https://calendar.google.com/calendar/embed?src=abc%40group.calendar.google.com';
+  assert.equal(googleUrl(id), embed);
+  assert.equal(googleUrl(`<iframe style="border:0" src="${embed}&amp;ctz=UTC" width="800"></iframe>`), `${embed}&ctz=UTC`);
+  for (const ok of ['https://calendar.app.google/AbC123', 'https://calendar.google.com/calendar/u/0?cid=abc']) assert.equal(googleUrl(ok), ok);
+  for (const bad of ['', 'https://evil.example/calendar.google.com/', 'javascript:alert(1)', 'https://calendar.google.com/calendar/ical/me/private-123/basic.ics']) assert.equal(googleUrl(bad), '', bad);
 });
 test('charts read typed numbers, and draw every style', () => {
   const items = ['$1,200', '45%', '-3', '(5)', 'none', '.5'].map((value) => ({ label: '<b>x', value }));

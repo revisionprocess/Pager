@@ -157,13 +157,13 @@ export function swatches(label, options, value, on) {
 }
 
 /** Editable, reorderable rows. draw(item, changed) returns the fields for one row. */
-export function rowsEditor(label, items, { draw, make, add, also, on }) {
+export function rowsEditor(label, items, { draw, make, add, also, on, fixed }) {
   const box = h('div', { className: 'rows' });
   const paint = () => {
     box.replaceChildren(...items.map((it, i) => h('div', { className: 'row' },
       h('div', { className: 'row-f' }, draw(it, () => on(items))),
       h('div', { className: 'row-b' },
-        i > 0 && iconBtn('chevron-up', 'Move up', () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); on(items); paint(); }),
+        i > 0 && !fixed && iconBtn('chevron-up', 'Move up', () => { items.splice(i - 1, 0, items.splice(i, 1)[0]); on(items); paint(); }),
         iconBtn('x', 'Remove', () => { items.splice(i, 1); on(items); paint(); })))),
     ...[[add, make], also].filter(Boolean).map(([name, fresh]) => h('button', { type: 'button', className: 'line', onclick: () => {
       items.push(fresh()); on(items); paint();

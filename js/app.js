@@ -1,8 +1,8 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
 import { icon, PICKABLE } from './icons.js';
 import { hit, place, insert, remove, setHeight, addRowAbove, rows, COLS } from './layout.js';
-import { CTA_TEXT, CHART_SAMPLE, FIELD_KINDS, formTarget, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
-import { blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
+import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
+import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColour } from './render.js';
 import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
 import { pick, importFile } from './images.js';
 import { makeFile, makeProject, readFile, unpack, slug } from './share.js';
@@ -62,6 +62,9 @@ async function open(next) {
   try { localStorage.setItem('fourby:last', site.id); } catch { /* private mode */ }
   $('#canvas').replaceChildren();
   draw();
+  // Events used to be drawn as a month; the list is shorter, so close the space that leaves.
+  site.blocks.filter((b) => b.type === 'calendar' && b.auto).forEach((b) => autofit(b.id));
+  undo = []; lastKey = null; chrome();
   scrollTo(0, 0);
 }
 
@@ -355,7 +358,7 @@ function addSheet(at) {
   const add = (type, extra = {}) => {
     const { min } = TYPES[type];
     let at4 = null, used = slot ? [slot] : [];
-    if (slot && ['accordion', 'prices', 'form', 'calendar', 'chart'].includes(type)) { // these read best full width, so take in empty neighbours
+    if (slot && ['accordion', 'prices', 'calendar', 'chart'].includes(type)) { // these read best full width, so take in empty neighbours
       const wide = { id: '', x: 0, y: slot.y, w: COLS, h: slot.h }, met = site.blocks.filter((k) => hit(k, wide));
       if (met.every((k) => k.type === 'slot')) { at4 = { x: 0, w: COLS }; used = met; }
     }
@@ -376,7 +379,7 @@ function addSheet(at) {
       tile('Title', 'heading-1', () => add('text', { style: 'h1' })),
       tile('Heading', 'heading-2', () => add('text', { style: 'h2' })),
       tile('Text', 'type', () => add('text')),
-      ...['image', 'gallery', 'slides', 'button', 'list', 'accordion', 'prices', 'form', 'calendar', 'chart', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
+      ...['image', 'gallery', 'slides', 'button', 'list', 'accordion', 'prices', 'calendar', 'chart', 'icon', 'divider'].map((t) => tile(TYPES[t].label, TYPES[t].icon, () => add(t)))),
   });
 }
 
@@ -399,6 +402,50 @@ const entry = (it, k, label, changed, area, type = 'text') => h(area ? 'textarea
   type: area ? null : type, value: it[k] || '', placeholder: label, 'aria-label': label, autocomplete: 'off', className: area === 'long' ? 'long' : area ? 'short' : '', rows: area === 'long' ? 6 : null,
   oninput: (e) => { it[k] = e.target.value; changed(); },
 });
+
+/** A month to tap days on, with the events listed below it. Only the editor shows the month; the page shows the list. */
+function eventsEditor(b, save) {
+  const items = structuredClone(eventsInOrder(b)), box = h('div', { style: 'display:contents' });
+  const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const now = new Date(), today = iso(now.getFullYear(), now.getMonth(), now.getDate());
+  const first = dateOf((items.find((e) => e.date >= today) || items[items.length - 1] || { date: today }).date);
+  let y = first.getFullYear(), m = first.getMonth(), list;
+  const month = h('div', { className: 'cal', role: 'group', 'aria-label': 'Calendar' });
+  const changed = () => { save(structuredClone(items)); drawMonth(); };
+  const turn = (d) => () => { const k = new Date(y, m + d, 1); y = k.getFullYear(); m = k.getMonth(); drawMonth(); };
+  const show = (it) => {
+    const row = list.querySelectorAll('.row')[items.indexOf(it)];
+    row.querySelector('input').focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  const pickDay = (date) => () => {
+    let it = items.find((e) => e.date === date);
+    if (!it) { it = { date, time: '', title: '', text: '', url: '' }; items.push(it); items.sort((p, q) => (p.date < q.date ? -1 : p.date > q.date ? 1 : 0)); changed(); drawList(); }
+    show(it);
+  };
+  const drawMonth = () => {
+    const on = new Set(items.map((e) => e.date)), n = new Date(y, m + 1, 0).getDate();
+    month.replaceChildren(
+      h('div', { className: 'cal-h' }, iconBtn('chevron-left', 'Earlier month', turn(-1)), h('strong', {}, `${MONTHS[m]} ${y}`), iconBtn('chevron-right', 'Later month', turn(1))),
+      h('div', { className: 'cal-g' }, DAYS.map((d) => h('b', {}, d[0])), Array.from({ length: new Date(y, m, 1).getDay() }, () => h('i')),
+        Array.from({ length: n }, (_, i) => {
+          const date = iso(y, m, i + 1), has = on.has(date);
+          return h('button', { type: 'button', className: `${has ? 'on' : ''}${date === today ? ' now' : ''}`, 'aria-label': `${MONTHS[m]} ${i + 1}${has ? ', has an event' : ''}`, onclick: pickDay(date) }, String(i + 1));
+        })));
+  };
+  const drawList = () => {
+    const next = rowsEditor('Events', items, {
+      fixed: true, add: 'Add event', make: () => ({ date: today, time: '', title: '', text: '', url: '' }), on: changed,
+      draw: (it, edited) => [entry(it, 'title', 'Event title', edited), h('div', { className: 'duo even' }, entry(it, 'date', 'Date', edited, false, 'date'), entry(it, 'time', 'Time, like 6:30 PM', edited)),
+        entry(it, 'text', 'Description, shown when opened', edited, true), entry(it, 'url', 'Link (optional)', edited)],
+    });
+    if (list) list.replaceWith(next); else box.append(next);
+    list = next;
+  };
+  box.append(month, h('div', { className: 'note' }, 'Tap a day to add an event. Visitors don’t see this month view: they get your events in date order, and tap one to read its description.'));
+  drawMonth(); drawList();
+  return box;
+}
 
 function photoStrip(id) {
   const b = block(id);
@@ -456,30 +503,16 @@ function editSheet(focus) {
         draw: (it, changed) => [entry(it, 'title', 'Title', changed), entry(it, 'text', 'Text shown when opened', changed, 'long')],
       }),
       h('div', { className: 'note' }, 'Leave an empty line to start a new paragraph. Visitors tap a title to open or close its text; try it in Preview.')],
-    form: () => [
-      field('Send answers to', b.to, set('to'), { type: 'text', inputMode: 'email', autocapitalize: 'none', spellcheck: false, placeholder: site.header.menu.email || 'you@example.com',
-        hint: 'Your email address. The visitor’s email app opens with their answers filled in, and they press send. To get answers without that step, paste an https link from a form service such as Formspree.',
-        check: (v) => (v.trim() && !formTarget({ to: v }, site) ? 'Use an email address, or a link that starts with https' : '') }),
-      rowsEditor('Questions', structuredClone(b.fields), {
-        add: 'Add question', make: () => ({ label: '', kind: 'short', need: false, options: '' }), on: (v) => set('fields', true)(structuredClone(v)),
-        draw: (it, changed) => {
-          const options = entry(it, 'options', 'Choices, separated by commas', changed);
-          options.hidden = it.kind !== 'choice';
-          const kind = h('select', { 'aria-label': 'Kind of answer', onchange: (e) => { it.kind = e.target.value; options.hidden = it.kind !== 'choice'; changed(); } }, FIELD_KINDS.map(([k, name]) => h('option', { value: k, selected: k === it.kind }, name)));
-          return [entry(it, 'label', 'Question', changed), kind, options, toggle('Must be answered', it.need, (v) => { it.need = v; changed(); })];
-        },
-      }),
-      field('Button text', b.send, set('send'), { placeholder: 'Send' })],
     calendar: () => [
-      rowsEditor('Events', structuredClone(b.events), {
-        add: 'Add event', make: () => { const d = new Date(); return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, time: '', title: '', url: '' }; },
-        on: (v) => set('events', true)(structuredClone(v)),
-        draw: (it, changed) => [entry(it, 'title', 'Event name', changed), h('div', { className: 'duo even' }, entry(it, 'date', 'Date', changed, false, 'date'), entry(it, 'time', 'Time, like 6:30 PM', changed)), entry(it, 'url', 'Link (optional)', changed)],
-      }),
-      h('div', { className: 'note' }, 'Days with events are marked. Only months with events are shown, and visitors swipe between them.'),
-      section('Booking button'),
-      linkField(b.url, set('url', true), 'Booking link'),
-      field('Booking button text', b.book, set('book'), { placeholder: 'Book a time', hint: 'Shows once it has a link, such as your Calendly or Square page.' })],
+      eventsEditor(b, (v) => set('events', true)(v)),
+      section('Calendly or Google Calendar'),
+      linkField(b.url, set('url', true), 'Calendly or other booking link'),
+      field('Booking button text', b.book, set('book', true), { placeholder: 'Book a time' }),
+      field('Google Calendar link', b.gcal, set('gcal', true), { type: 'text', inputMode: 'url', autocapitalize: 'none', spellcheck: false, placeholder: 'calendar.google.com/…',
+        hint: 'Paste a booking page link, or the public link or calendar ID from that calendar’s settings. The calendar must be shared publicly for visitors to see it.',
+        check: (v) => (!v.trim() || googleUrl(v) ? '' : /\/private-/i.test(v) ? 'That is the secret address, which would show everyone your private calendar. Use the public link instead.' : 'Use a link from Google Calendar') }),
+      field('Google button text', b.gbook, set('gbook', true), { placeholder: 'View Google Calendar' }),
+      h('div', { className: 'note' }, 'Each button shows once it has a link.')],
     chart: () => [
       seg('Style', [['bars', 'Bars'], ['columns', 'Columns'], ['line', 'Line'], ['donut', 'Donut']], b.look, set('look', true)),
       field('Title', b.title, set('title', true), { placeholder: 'What the chart shows' }),
@@ -716,8 +749,7 @@ function unfinished() {
   if (free) out.push(`${free} plus ${free === 1 ? 'square is' : 'squares are'} still empty. Visitors won't see ${free === 1 ? 'it' : 'them'}.`);
   if (site.blocks.some(needsPhotos)) out.push("A photo spot is empty, so it won't show.");
   for (const b of site.blocks) {
-    if (b.type === 'form' && !formTarget(b, site)) out.push("A form has nowhere to send answers, so it won't show.");
-    if (b.type === 'calendar' && !b.events.some((e) => dateOf(e.date)) && !cleanUrl(b.url)) out.push("A calendar has no events or booking link, so it won't show.");
+    if (b.type === 'calendar' && !eventsInOrder(b).length && !cleanUrl(b.url) && !googleUrl(b.gcal)) out.push("An events section has no events or calendar link, so it won't show.");
     if (b.type === 'chart' && !chartRows(b).length) out.push("A chart has no numbers, so it won't show.");
     if (b.type === 'chart' && JSON.stringify(b.items) === JSON.stringify(CHART_SAMPLE)) out.push('A chart still has its sample numbers.');
   }
@@ -781,7 +813,6 @@ async function visit(code) {
   try {
     if (!window.DecompressionStream) throw new Error('old browser');
     const s = await unpack(code);
-    s.blocks = s.blocks.filter((b) => b.type !== 'form'); // links never carried forms, so one here is somebody else's making
     document.title = s.name;
     document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = backing(s.theme); });
     show(s);

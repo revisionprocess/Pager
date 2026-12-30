@@ -385,21 +385,19 @@ let page0, errs;
     assert.equal(await p.locator('#canvas .cta').textContent(), 'Review us'); assert.equal(await p.locator('#canvas .ft').textContent(), 'See you soon');
     await p.locator('#canvas .foot').tap(); await p.waitForTimeout(500); await shot('61-footer-text'); await done();
 
-    // Form
-    await add('Form'); await shot('62-form');
-    await on.getByLabel('Send answers to').fill('not an address'); await on.getByLabel('Button text').tap(); assert.ok(await on.locator('.note.bad').isVisible());
-    await on.getByLabel('Send answers to').fill('maya@example.com');
-    await on.getByRole('button', { name: 'Add question' }).tap(); await on.getByLabel('Question', { exact: true }).last().fill('Service');
-    await on.getByLabel('Kind of answer').last().selectOption('choice'); await on.getByLabel('Choices, separated by commas').last().fill('Repair, Install');
-    await finish();
-    // Calendar, with one event this month and one next month
-    const day = (add) => { const d = new Date(); d.setDate(15); d.setMonth(d.getMonth() + add); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-15`; };
-    await add('Calendar');
-    for (const [name, date] of [['Next one', day(1)], ['Open house', day(0)]]) {
-      await on.getByRole('button', { name: 'Add event' }).tap();
-      await on.getByLabel('Event name').last().fill(name); await on.getByLabel('Date', { exact: true }).last().fill(date); await on.getByLabel(/^Time/).last().fill('6:30 PM');
-    }
-    await shot('63-calendar'); await on.getByLabel('Booking link').fill('calendly.com/maya'); await finish();
+    // Events: tap days on the month view, which only the editor has.
+    await p.locator('#dock').getByText('Add').tap(); await p.waitForTimeout(300); await shot('62-add');
+    assert.equal(await on.locator('.tiles').getByText(/^(Form|Calendar)$/).count(), 0); await on.locator('.txt').tap(); await p.waitForTimeout(300);
+    await add('Events');
+    await on.getByRole('button', { name: 'Later month' }).tap(); await on.locator('.cal-g').getByText('15', { exact: true }).tap(); await on.getByLabel('Event title').last().fill('Next one');
+    await on.getByRole('button', { name: 'Earlier month' }).tap(); await on.locator('.cal-g').getByText('20', { exact: true }).tap();
+    assert.deepEqual(await on.getByLabel('Event title').evaluateAll((l) => l.map((e) => e.value)), ['', 'Next one'], 'kept in date order');
+    await on.getByLabel('Event title').first().fill('Open house'); await on.getByLabel(/^Time/).first().fill('6:30 PM');
+    await on.getByLabel(/^Description/).first().fill('Come see the new space.\n\nSnacks and drinks for everyone.');
+    assert.equal(await on.locator('.cal-g .on').count(), 1); await on.locator('.sh-body').evaluate((e) => { e.scrollTop = 0; }); await shot('63-events');
+    await on.getByLabel('Google Calendar link').fill('https://calendar.google.com/calendar/ical/x/private-1/basic.ics'); await on.getByLabel('Google button text').tap(); assert.ok(await on.getByText('secret address').isVisible());
+    await on.getByLabel('Google Calendar link').fill('https://calendar.app.google/AbC123'); await on.getByLabel(/^Calendly/).fill('calendly.com/maya'); await finish();
+    assert.equal(await p.locator('#canvas .cal-g').count(), 0, 'the page shows the list');
     // One chart of each style
     for (const look of ['Bars', 'Columns', 'Line', 'Donut']) {
       await add('Chart'); await on.locator('.seg').getByText(look, { exact: true }).tap(); await on.getByLabel('Title', { exact: true }).fill(`${look} by season`);
@@ -413,28 +411,19 @@ let page0, errs;
     if (out) await p.screenshot({ path: `${out}/65-editor.png`, fullPage: true });
 
     await publish(); const file1 = await save('HTML'), pdf = await save('PDF'); if (out) fs.copyFileSync(pdf, `${out}/blocks.pdf`);
-    const raw = fs.readFileSync(pdf, 'latin1'); assert.ok(raw.includes('/URI(mailto:maya@example.com?subject=') && raw.includes('/URI(https://calendly.com/maya'), 'form and booking links work in the PDF');
+    const raw = fs.readFileSync(pdf, 'latin1'); assert.ok(raw.includes('/URI(https://calendly.com/maya') && raw.includes('/URI(https://calendar.app.google/AbC123'), 'calendar buttons work in the PDF');
     for (const javaScriptEnabled of [true, false]) {
       const v = await visitor(file1, { javaScriptEnabled });
-      assert.equal(await v.locator('.cal-m').count(), 2); assert.equal(await v.locator('.ch').count(), 4);
-      assert.equal(await v.locator('.cal-go').first().evaluate((e) => getComputedStyle(e).display !== 'none'), javaScriptEnabled, 'arrows only where they work');
-      if (!javaScriptEnabled) { if (out) await v.screenshot({ path: `${out}/66-visitor-blocks.png`, fullPage: true }); continue; }
-      await v.getByRole('button', { name: 'Later month' }).first().tap(); await v.waitForTimeout(700);
-      assert.ok(await v.locator('.cal-t').evaluate((e) => e.scrollLeft > 100), 'arrow turns the page');
-      // The answers reach the mail app; an unanswered question stops it.
-      await v.evaluate(() => { window.mails = []; addEventListener('click', (e) => { const a = e.target.closest('a[href^="mailto:"]'); if (a) { window.mails.push(a.href); e.preventDefault(); } }, true); });
-      await v.getByRole('button', { name: 'Send' }).tap(); assert.deepEqual(await v.evaluate(() => window.mails), [], 'needs a name first');
-      await v.getByLabel('Name').fill('Jo & Co'); await v.getByLabel('Email').fill('jo@example.com'); await v.getByLabel(/^Message/).fill('Hi\nthere'); await v.getByLabel(/^Service/).selectOption('Repair');
-      await v.getByRole('button', { name: 'Send' }).tap();
-      const [mail] = await v.evaluate(() => window.mails), q = new URL(mail);
-      assert.equal(q.pathname, 'maya@example.com'); assert.match(q.searchParams.get('body').replace(/\r/g, ''), /Name: Jo & Co\n\nEmail: jo@example.com\n\nMessage: Hi\nthere\n\nService: Repair/);
-      assert.ok(await v.locator('.fm-s').isVisible());
+      assert.equal(await v.locator('.ch').count(), 4); assert.equal(await v.locator('[class*=cal-], form').count(), 0);
+      assert.deepEqual(await v.locator('.go-b').evaluateAll((l) => l.map((a) => a.getAttribute('href'))), ['https://calendly.com/maya', 'https://calendar.app.google/AbC123']);
+      assert.ok(await v.getByText('Snacks and drinks').isHidden()); await v.getByText('Open house').tap(); assert.ok(await v.getByText('Snacks and drinks').isVisible(), 'opens to its description');
       assert.equal(await v.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scroll');
+      if (out) await v.screenshot({ path: `${out}/66-visitor-blocks.png`, fullPage: true });
     }
     await done();
     // Dark look, then Preview.
     await p.locator('#dock').getByText('Style').tap(); await p.waitForTimeout(300); await on.locator('.themes button').nth(1).tap(); await done();
-    await p.locator('#dock').getByText('Preview').tap(); await p.waitForTimeout(400); await p.locator('#view').getByLabel('Name').fill('typed'); if (out) await p.screenshot({ path: `${out}/67-preview.png`, fullPage: true });
+    await p.locator('#dock').getByText('Preview').tap(); await p.waitForTimeout(400); await p.locator('#view').getByText('Open house').tap(); if (out) await p.screenshot({ path: `${out}/67-preview.png`, fullPage: true });
   }
   assert.deepEqual(errors, []);
   console.log(`phone run passed (${part || 'all'})`);

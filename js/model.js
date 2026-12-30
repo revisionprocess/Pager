@@ -53,8 +53,7 @@ export const TYPES = {
   list: { label: 'List', icon: 'list', w: 4, h: 2, min: 2, make: () => ({ items: [{ text: 'First item', url: '' }, { text: 'Second item', url: '' }], marker: 'bullet', auto: true }) },
   accordion: { label: 'Accordion', icon: 'chevron-down', w: 4, h: 2, min: 2, make: () => ({ items: [{ title: 'First question', text: 'Write as much as you like here.\n\nLeave an empty line to start a new paragraph.' }, { title: 'Second question', text: 'Write the answer here.' }], auto: true }) },
   prices: { label: 'Menu', icon: 'utensils', w: 4, h: 3, min: 2, make: () => ({ items: [{ head: true, name: 'Section name' }, { name: 'First item', price: '$10', text: 'Describe it here.' }, { name: 'Second item', price: '$12', text: 'Describe it here.' }], fold: false, auto: true }) },
-  form: { label: 'Form', icon: 'form', w: 4, h: 4, min: 2, make: () => ({ fields: [{ label: 'Name', kind: 'short', need: true, options: '' }, { label: 'Email', kind: 'email', need: true, options: '' }, { label: 'Message', kind: 'long', need: false, options: '' }], to: '', send: 'Send', auto: true }) },
-  calendar: { label: 'Calendar', icon: 'calendar', w: 4, h: 4, min: 3, make: () => ({ events: [], url: '', book: 'Book a time', auto: true }) },
+  calendar: { label: 'Events', icon: 'calendar', w: 4, h: 2, min: 2, make: () => ({ events: [], url: '', book: 'Book a time', gcal: '', gbook: 'View Google Calendar', auto: true }) },
   chart: { label: 'Chart', icon: 'chart', w: 4, h: 2, min: 2, make: () => ({ look: 'bars', title: '', items: structuredClone(CHART_SAMPLE), auto: true }) },
   icon: { label: 'Icon', icon: 'smile', w: 1, h: 1, min: 1, make: () => ({ icon: 'instagram', url: '', look: 'soft' }) },
   divider: { label: 'Divider', icon: 'minus', w: 4, h: 1, min: 1, make: () => ({ look: 'line', thick: 3 }) },
@@ -108,17 +107,6 @@ export function places(menu) {
 }
 export const socials = (menu) => SOCIALS.map(([k, name, ic]) => [ic, name, socialUrl(k, menu.social[k])]).filter((c) => c[2]);
 
-/** Kinds of question a form can ask: key, name, type of input. */
-export const FIELD_KINDS = [['short', 'Short answer', 'text'], ['long', 'Long answer', ''], ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'], ['date', 'Date', 'date'], ['choice', 'Pick from a list', '']];
-
-/** Where a form's answers go: an email address (the site's own unless another is given) or a form service. */
-export function formTarget(b, site) {
-  const typed = b.to.trim(), mail = emailUrl(typed || site.header.menu.email);
-  if (mail) return { mail: mail.split('?')[0] };
-  const u = typed ? cleanUrl(typed) : '';
-  return /^https:/i.test(u) ? { url: u } : null;
-}
-
 /** "2027-01-15" as a day, or null when there is no such day. */
 export function dateOf(v) {
   const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v);
@@ -127,17 +115,24 @@ export function dateOf(v) {
   return d.getMonth() === m[2] - 1 && d.getDate() === +m[3] ? d : null;
 }
 
-/** The months a calendar shows: those with events, leaving out past ones while there are newer. */
-export function calendarMonths(b, now = new Date()) {
-  const by = new Map();
-  for (const e of [...b.events].filter((k) => dateOf(k.date)).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0))) {
-    const k = e.date.slice(0, 7);
-    by.set(k, [...(by.get(k) || []), e]);
-  }
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const all = [...by], ahead = all.filter(([k]) => k >= today);
-  return (ahead.length ? ahead : all.length ? all.slice(-1) : [[today, []]]).slice(0, 24);
+/** A Google Calendar address: a shared link, a booking page, embed code, or the calendar's ID. */
+export function googleUrl(v) {
+  const s = String(v ?? '').trim(), code = /<iframe[^>]*\ssrc="([^"]+)"/i.exec(s);
+  const u = code ? code[1].replace(/&amp;/g, '&') : s;
+  if (/^[^\s@/:<>"]+@[^\s@/:<>"]+\.[^\s@/:<>"]+$/.test(u)) return `https://calendar.google.com/calendar/embed?src=${encodeURIComponent(u)}`;
+  const link = cleanUrl(u);
+  if (/\/private-/i.test(link)) return ''; // the "secret address" opens a whole private calendar
+  return /^https:\/\/(calendar\.google\.com|calendar\.app\.google|www\.google\.com\/calendar)\//i.test(link) ? link : '';
 }
+
+/** "6:30 PM" in minutes, so events on one day line up. No readable time comes first. */
+const minutes = (s) => {
+  const m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s);
+  return m ? (m[3] ? (m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0) : Number(m[1])) * 60 + Number(m[2] || 0) : -1;
+};
+/** Events that have a real date, earliest first. */
+export const eventsInOrder = (b) => b.events.filter((e) => dateOf(e.date))
+  .sort((x, y) => (x.date === y.date ? minutes(x.time) - minutes(y.time) : x.date < y.date ? -1 : 1));
 
 /** The number in what was typed: "$1,200" is 1200. Rows without one are left out. */
 export const chartRows = (b) => b.items.map((i) => {
@@ -145,9 +140,8 @@ export const chartRows = (b) => b.items.map((i) => {
   return m && { label: i.label, value: i.value.trim(), n: /^[^\d]*[-\u2212(]/.test(s) ? -Number(m[0]) : Number(m[0]) };
 }).filter(Boolean);
 
-const blank = (b, site) => b.type === 'slot' || (b.type === 'image' && !b.src) || (b.images && !b.images.length)
-  || (b.type === 'form' && !(formTarget(b, site) && b.fields.some((f) => f.label.trim())))
-  || (b.type === 'calendar' && !b.events.some((e) => dateOf(e.date)) && !cleanUrl(b.url))
+const blank = (b) => b.type === 'slot' || (b.type === 'image' && !b.src) || (b.images && !b.images.length)
+  || (b.type === 'calendar' && !eventsInOrder(b).length && !cleanUrl(b.url) && !googleUrl(b.gcal))
   || (b.type === 'chart' && !chartRows(b).length);
 
 export const CTA_TEXT = 'Leave us a Google review';
@@ -182,8 +176,7 @@ function cleanBlock(b, hasAsset) {
     case 'list': return { ...o, items: arr(b.items, 60).map((i) => ({ text: str(i?.text, 500), url: str(i?.url, 2000) })), marker: one(b.marker, ['bullet', 'number', 'check', 'rows'], 'bullet'), auto: b.auto !== false };
     case 'accordion': return { ...o, items: arr(b.items, 60).map((i) => ({ title: str(i?.title, 300), text: str(i?.text, 20000) })), auto: b.auto !== false };
     case 'prices': return { ...o, items: arr(b.items, 200).map((i) => (i?.head ? { head: true, name: str(i.name, 200) } : { name: str(i?.name, 200), price: str(i?.price, 40), text: str(i?.text, 1500) })), fold: !!b.fold, auto: b.auto !== false };
-    case 'form': return { ...o, fields: arr(b.fields, 30).map((i) => ({ label: str(i?.label, 200), kind: one(i?.kind, FIELD_KINDS.map((k) => k[0]), 'short'), need: !!i?.need, options: str(i?.options, 1000) })), to: str(b.to, 2000), send: str(b.send, 80), auto: b.auto !== false };
-    case 'calendar': return { ...o, events: arr(b.events, 200).map((i) => ({ date: dateOf(i?.date) ? i.date : '', time: str(i?.time, 60), title: str(i?.title, 200), url: str(i?.url, 2000) })), url: url(), book: str(b.book, 80), auto: b.auto !== false };
+    case 'calendar': return { ...o, events: arr(b.events, 200).map((i) => ({ date: dateOf(i?.date) ? i.date : '', time: str(i?.time, 60), title: str(i?.title, 200), text: str(i?.text, 20000), url: str(i?.url, 2000) })), url: url(), book: str(b.book, 80), gcal: str(b.gcal, 2000), gbook: str(b.gbook ?? 'View Google Calendar', 80), auto: b.auto !== false };
     case 'chart': return { ...o, look: one(b.look, ['bars', 'columns', 'line', 'donut'], 'bars'), title: str(b.title, 200), items: arr(b.items, 24).map((i) => ({ label: str(i?.label, 80), value: str(i?.value, 40) })), auto: b.auto !== false };
     case 'icon': return { ...o, icon: hasIcon(b.icon) ? b.icon : 'star', url: url(), look: one(b.look, ['plain', 'soft', 'solid'], 'soft') };
     default: return { ...o, look: one(b.look, ['line', 'dashed', 'dots', 'space'], 'line'), thick: int(b.thick, 1, 40, 2) };
@@ -265,7 +258,7 @@ export const pageRows = (site) => Math.max(rows(site.blocks), site.end);
 export function finished(site) {
   const spare = pageRows(site) - rows(site.blocks);
   let { blocks } = site;
-  for (const b of blocks) if (blank(b, site)) blocks = remove(blocks, b.id);
+  for (const b of blocks) if (blank(b)) blocks = remove(blocks, b.id);
   return { ...site, blocks, end: rows(blocks) + spare };
 }
 
@@ -281,9 +274,13 @@ export function clean(raw) {
   const hasAsset = (k) => typeof k === 'string' && Object.hasOwn(assets, k);
   const t = s.theme || {}, h = s.header || {}, f = s.footer || {}, c = s.cta || {}, p = THEMES[0];
   const seen = new Set();
-  let blocks = arr(s.blocks, 400).map((b) => cleanBlock(b, hasAsset)).filter(Boolean);
+  // Forms were only offered briefly. Take them out and close the space they leave.
+  const gone = new Set();
+  const known = arr(s.blocks, 400).map((b) => { if (b?.type !== 'form') return b; const k = uid(); gone.add(k); return { ...b, id: k, type: 'slot' }; });
+  let blocks = known.map((b) => cleanBlock(b, hasAsset)).filter(Boolean);
   for (const b of blocks) { if (seen.has(b.id)) b.id = uid(); seen.add(b.id); }
   for (const { id: k } of [...blocks]) blocks = place(blocks, k, {}, { tidy: false }); // no overlaps
+  for (const k of gone) if (blocks.some((b) => b.id === k)) blocks = remove(blocks, k);
   return {
     v: 4, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
     theme: {

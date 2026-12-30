@@ -1,6 +1,4 @@
 // Makes a one-page PDF of a site: drawn to a picture, with working links on top.
-import { remove, setHeight } from './layout.js';
-import { formTarget } from './model.js';
 import { renderSite, backing, contactList } from './render.js';
 
 const W = 390;
@@ -104,7 +102,6 @@ function paint(ctx, el, at, svgs) {
     ctx.save(); ctx.globalAlpha *= 0.3; ctx.fillStyle = cs.color; ctx.fillRect(r.x + pad, r.y, r.width - pad * 2, 1); ctx.restore();
   }
   if (cls.contains('lk-outline')) { box(ctx, { x: r.x + 1, y: r.y + 1, width: r.width - 2, height: r.height - 2 }, radius); ctx.lineWidth = 1.5; ctx.strokeStyle = cs.color; ctx.stroke(); }
-  if (cls.contains('ev')) line(r.y, 1, cs.borderTopColor);
   if (cls.contains('ch-c')) line(r.y + r.height, 1, cs.borderBottomColor);
   if (el.matches('li,.ac') && parseFloat(cs.borderBottomWidth)) line(r.y + r.height, 1, cs.borderBottomColor);
   if (cs.overflowX !== 'visible') { box(ctx, r, radius); ctx.clip(); }
@@ -139,25 +136,12 @@ function assemble(jpeg, pw, ph, w, h, links) {
 export async function makePdf(site) {
   const host = document.createElement('div');
   host.className = 'paper';
-  let { blocks } = site;
-  for (const b of blocks) if (b.type === 'form') blocks = formTarget(b, site)?.mail ? setHeight(blocks, b.id, 1) : remove(blocks, b.id);
-  host.innerHTML = renderSite({ ...site, blocks });
+  host.innerHTML = renderSite(site);
   document.body.append(host);
   try {
     // Nothing opens in a PDF, so contact details are written out in full above the footer.
     host.querySelector('.drop')?.remove();
     host.querySelectorAll('details').forEach((d) => { d.open = true; });
-    // Nobody can type into the picture either: a form becomes one button that starts the email, questions included.
-    host.querySelectorAll('form').forEach((f) => {
-      const a = document.createElement('a'), wrap = document.createElement('div');
-      const asks = [...f.elements].filter((i) => i.name).map((i) => `${i.name.trim()}: `).join('\r\n\r\n');
-      a.className = 'fm-b';
-      a.href = `${f.dataset.mail}?subject=${encodeURIComponent(f.dataset.subject)}&body=${encodeURIComponent(asks)}`;
-      a.textContent = f.querySelector('.fm-b').textContent;
-      wrap.style.cssText = f.style.cssText;
-      wrap.append(a);
-      f.replaceWith(wrap);
-    });
     const list = contactList(site.header.menu);
     if (list) {
       const nav = document.createElement('nav');

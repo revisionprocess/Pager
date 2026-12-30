@@ -1,7 +1,7 @@
 // Site data in, HTML string out. The editor, the public view and the exported
 // file all use this, so what you build is exactly what people see.
 import { icon } from './icons.js';
-import { CTA_TEXT, FIELD_KINDS, formTarget, calendarMonths, dateOf, chartRows, FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
+import { CTA_TEXT, eventsInOrder, googleUrl, dateOf, chartRows, FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -48,46 +48,20 @@ function markColour(b, t) {
   return { c, under, css: `--c:${c};--on-c:${inkOn(c)}` };
 }
 
-function formInner(b, site, edit) {
-  const to = formTarget(b, site), used = new Set(), off = edit ? ' disabled' : '';
-  const rows = b.fields.filter((f) => f.label.trim() || edit).map((f, i) => {
-    let name = f.label.trim() || `Question ${i + 1}`;
-    while (used.has(name)) name += ' ';
-    used.add(name);
-    const attrs = ` name="${esc(name)}"${f.need ? ' required' : ''}${off}`;
-    const [, , type] = FIELD_KINDS.find((k) => k[0] === f.kind);
-    const auto = { email: ' autocomplete="email"', phone: ' autocomplete="tel"' }[f.kind] || '';
-    const input = f.kind === 'long' ? `<textarea rows="4"${attrs}></textarea>`
-      : f.kind === 'choice' ? `<select${attrs}><option value="">Choose</option>${f.options.split(/[,\n]/).map((o) => o.trim()).filter(Boolean).map((o) => `<option>${esc(o)}</option>`).join('')}</select>`
-        : `<input type="${type}"${auto}${attrs}>`;
-    return `<label><span>${esc(f.label)}${f.need ? '' : ' <small>(optional)</small>'}</span>${input}</label>`;
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** Events, earliest first: tap one to read about it. Without details there is nothing to open. */
+function eventsInner(b, site, edit) {
+  const list = eventsInOrder(b).map((e) => {
+    const d = dateOf(e.date), more = linkAttrs(e.url);
+    const when = `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}${e.time.trim() ? ` · ${esc(e.time.trim())}` : ''}`;
+    const top = `<span>${esc(e.title.trim() || 'Event')}<small>${when}</small></span>`;
+    return e.text.trim() || more ? `<details class="ac"><summary>${top}${icon('chevron-down')}</summary>${paras(e.text)}${more ? `<p><a class="ev-a"${more}>More info</a></p>` : ''}</details>` : `<div class="ac ev">${top}</div>`;
   }).join('');
-  // Without scripts the browser hands the answers to the mail app itself; runtime.js does it more neatly.
-  const subject = `${site.name}: new message`;
-  const dest = edit || !to ? '' : to.mail
-    ? ` action="${esc(`${to.mail}?subject=${encodeURIComponent(subject)}`)}" method="post" enctype="text/plain" data-mail="${esc(to.mail)}" data-subject="${esc(subject)}"`
-    : ` action="${esc(to.url)}" method="post" target="_blank" rel="noopener"`;
-  const button = `${esc(b.send.trim() || 'Send')}`;
-  return `<div class="t al-left va-top"><div class="fitme"><${edit ? 'div' : 'form'} class="fm" style="${markColour(b, site.theme).css}"${dest}>${rows}<button type="${edit ? 'button' : 'submit'}" class="fm-b"${off}>${button}</button><p class="fm-s" role="status"></p></${edit ? 'div' : 'form'}></div></div>`;
-}
-
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-function calendarInner(b, site, edit) {
-  const months = calendarMonths(b), many = months.length > 1;
-  const go = (d, label) => (many ? `<button type="button" class="cal-go" data-cal="${d}" aria-label="${label}">${icon(d < 0 ? 'chevron-left' : 'chevron-right')}</button>` : '');
-  const pages = months.map(([key, events]) => {
-    const [y, m] = key.split('-').map(Number), lead = new Date(y, m - 1, 1).getDay(), n = new Date(y, m, 0).getDate();
-    const on = new Set(events.map((e) => Number(e.date.slice(8))));
-    const cells = [...DAYS.map((d) => `<b>${d[0]}</b>`), ...Array(lead).fill('<i></i>'), ...Array.from({ length: n }, (_, i) => `<span${on.has(i + 1) ? ' class="on"' : ''}>${i + 1}</span>`)];
-    const list = events.map((e) => {
-      const d = dateOf(e.date), a = linkAttrs(e.url), when = `${DAYS[d.getDay()].slice(0, 3)}, ${MONTHS[m - 1].slice(0, 3)} ${d.getDate()}${e.time.trim() ? ` · ${esc(e.time)}` : ''}`;
-      return `<${a ? `a${a}` : 'div'} class="ev"><span><strong>${esc(e.title.trim() || 'Event')}</strong><small>${when}</small></span>${a ? icon('chevron-right') : ''}</${a ? 'a' : 'div'}>`;
-    }).join('');
-    return `<div class="cal-m" data-m="${key}"><div class="cal-h">${go(-1, 'Earlier month')}<strong>${MONTHS[m - 1]} ${y}</strong>${go(1, 'Later month')}</div><div class="cal-g" aria-hidden="true">${cells.join('')}</div>${list}</div>`;
-  }).join('');
-  const a = linkAttrs(b.url);
-  return `<div class="t al-left va-top"><div class="fitme cal" style="${markColour(b, site.theme).css}"><div class="cal-t sl-t">${pages}</div>${many ? `<div class="dots">${months.map((_, i) => `<i${i ? '' : ' class="on"'}></i>`).join('')}</div>` : ''}${a ? `<a class="fm-b"${a}>${esc(b.book.trim() || 'Book a time')}</a>` : ''}</div></div>`;
+  const go = (url, text) => { const a = linkAttrs(url); return a ? `<a class="go-b"${a}>${esc(text)}</a>` : ''; };
+  const links = go(b.url, b.book.trim() || 'Book a time') + go(googleUrl(b.gcal), b.gbook.trim() || 'View Google Calendar');
+  if (!list && !links) return empty('calendar', 'Add events', edit);
+  return `<div class="t al-left va-top"><div class="fitme acc evs" style="${markColour(b, site.theme).css}">${list}${links}</div></div>`;
 }
 
 // Slice colours, in fixed order; checked for colour-blind readers on light and dark pages.
@@ -156,8 +130,7 @@ const inner = {
     return b.fold && i.text ? `<details class="ac pm"><summary>${top}${icon('chevron-down')}</summary><p>${esc(i.text)}</p></details>`
       : `<div class="pm"><div class="pr">${top}</div>${i.text ? `<p>${esc(i.text)}</p>` : ''}</div>`;
   }).join('')}</div></div>`,
-  form: formInner,
-  calendar: calendarInner,
+  calendar: eventsInner,
   chart: chartInner,
   icon: (b) => link(b.url, `ico lk-${b.look}`, icon(b.icon), ` aria-label="${esc(b.icon.replace(/-/g, ' '))}"`),
   divider: (b) => (b.look === 'space' ? '' : `<div class="hr hr-${b.look}" style="--k:${b.thick}">${b.look === 'dots' ? '<i></i><i></i><i></i>' : ''}</div>`),
