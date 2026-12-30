@@ -65,11 +65,12 @@ test('the starting card is valid and survives a round trip', () => {
 });
 test('visitors never see holes from empty photo spots, and chosen page length is kept', () => {
   const s = newCard();
-  assert.deepEqual([pageRows(s), pageRows(finished(s))], [6, 3]);
-  s.end = 8;
-  assert.equal(pageRows(finished(s)), 5);
+  assert.deepEqual([pageRows(s), pageRows(finished(s))], [5, 2]);
+  s.end = 7;
+  assert.equal(pageRows(finished(s)), 4);
+  assert.ok(!renderSite(s).includes('slot'));
 });
-test('every site has a footer, falling back to its name', () => {
+test('every site has a text-only footer, falling back to its name', () => {
   assert.match(renderSite(clean({ name: 'Maya' })), /<footer class="foot"><div class="ft[^>]*><p>Maya<\/p>/);
 });
 test('sites from earlier releases drop the sample icons and page jumps, and keep real content', () => {
@@ -79,7 +80,6 @@ test('sites from earlier releases drop the sample icons and page jumps, and keep
   const s = clean(old());
   assert.deepEqual(s.blocks.map((b) => [b.id, b.y]), [['a', 0], ['z', 1]]);
   assert.deepEqual(s.header.menu.links.map((l) => l.text), ['Shop', '', '']);
-  assert.equal(s.header.menu.size, 'cell'); assert.equal(s.footer.contacts, true);
   assert.equal(clean(old('tel:5551234')).blocks.length, 6, 'icons someone linked stay');
 });
 test('menu fields turn into the right links', () => {
@@ -93,7 +93,7 @@ test('menu fields turn into the right links', () => {
 });
 test('the menu always comes out in the same order, without empty items', () => {
   const html = renderSite(clean({ header: { menu: { links: [{ text: 'LinkA', url: 'a.com' }, {}, { text: 'LinkC', url: 'c.com' }], social: { instagram: 'me' }, place: 'Oslo', email: 'a@b.co', phone: '555 1234' } } }));
-  const nav = html.match(/<nav[\s\S]*?<\/nav>/)[0], at = ['>Call', '>Email', '>Location', 'aria-label="Instagram"', 'LinkA', 'LinkC'].map((t) => nav.indexOf(t));
+  const nav = html.match(/<div class="act"[\s\S]*?<\/nav>/)[0], at = ['aria-label="Call"', 'aria-label="Email"', '>Location', 'aria-label="Instagram"', 'LinkA', 'LinkC'].map((t) => nav.indexOf(t));
   assert.ok(at.every((n, i) => n > (at[i - 1] ?? 0)), String(at));
   assert.equal(nav.match(/<a /g).length, 6);
   assert.ok(!renderSite(clean({})).includes('<nav'), 'an empty menu is hidden');
@@ -101,4 +101,13 @@ test('the menu always comes out in the same order, without empty items', () => {
 test('menus from the first version keep their links and contacts', () => {
   const m = clean({ header: { menu: [{ text: 'Work', to: 'work' }, { text: 'Mail', url: 'a@b.co' }, { text: 'Ring', url: 'tel:5551234' }, { text: '1', url: 'a.com' }, { text: '2', url: 'b.com' }, { text: '3', url: 'c.com' }] } }).header.menu;
   assert.deepEqual([m.phone, m.email, m.links.map((l) => l.text)], ['5551234', 'a@b.co', ['1', '2', '3']]);
+});
+test('an untouched card from release 2 becomes the new one, and a filled one is left alone', () => {
+  const old = (src) => ({ v: 2, assets: { p: 'data:image/png;base64,AAAA' }, footer: { contacts: true, line: true, bg: '' }, header: { menu: { icon: 'plus', bg: '#ffd166', phone: '555 1234' } }, blocks: [
+    { id: 'n', type: 'text', y: 0, w: 4, h: 1 }, { id: 'p', type: 'image', y: 1, w: 4, h: 3, src }, { id: 'b', type: 'button', y: 4, w: 4, h: 1, text: 'Visit my website', url: '' }] });
+  const s = clean(old(''));
+  valid(s.blocks);
+  assert.deepEqual(s.blocks.map((b) => [b.type, b.x, b.y, b.w]).slice(1), [0, 1, 2, 3].map((x) => ['slot', x, 1, 1]).concat([['slot', 0, 2, 2], ['slot', 2, 2, 2]]));
+  assert.deepEqual([s.header.menu.looks.links.icon, s.header.menu.looks.links.bg, s.header.menu.phone, s.footer.bg], ['plus', '#ffd166', '555 1234', 'card']);
+  assert.equal(clean(old('p')).blocks.length, 3);
 });

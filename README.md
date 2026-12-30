@@ -8,11 +8,10 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 
 - **Tap** a block to select it, tap again to edit. **Hold** to pick it up, drag the blue dot to resize.
 - **Tap an empty square** to add something there.
-- Top left is your logo or profile photo (2 squares wide). Top right is the menu button; its icon, color, size and shape can all be changed.
-- **Menu** items always appear in this order, and empty ones are hidden: phone, email, location, social media, link A, link B, link C.
-- Every page ends with a **footer**: text, plus optional icons for whatever you filled in under Menu.
-- Blocks: title / heading / body text, photo (1×1 icon up to edge-to-edge), gallery, slideshow, button, list, icon, divider (color and thickness).
-- **Style** has 8 looks plus fonts, colors, fades, corners, spacing and a background photo with an adjustable color overlay to keep text readable.
+- **Plus signs** are places to add anything: tap one and pick what goes there. Visitors never see the empty ones.
+- Top left is your logo or profile photo (2 squares wide). Top right is a phone square, an email square and a wide links button, each with its own icon and colors.
+- The **links button** opens a list that is always in this order, leaving out anything empty: location, social media, link A, link B, link C.
+- Every page ends with a **footer**, words only.
 - Drag the dashed **Page ends here** line up or down to set how long the page is.
 - Every new site starts from the same business card.
 - Sites save by themselves in the browser on that device.
@@ -24,7 +23,7 @@ Build a simple mobile website on your phone. The page is a grid **4 squares wide
 | Way | What it is | Good to know |
 |---|---|---|
 | Link | The whole site is packed into the link itself; nothing is uploaded | Long, and photos are shrunk to fit. Publishing again makes a new link |
-| PDF | One page with sharp photos and working links | The menu is laid out in full above the footer |
+| PDF | One page with sharp photos and working links | Contact details are written out in full above the footer |
 | Web page | One `.html` file with sharp photos | Host it anywhere, or open it in Fourby to keep editing |
 
 For a short permanent address, put a saved file in this repo as `sites/<name>/index.html`; it appears at `…/mobile-grid-website-builder/sites/<name>/`.

@@ -1,5 +1,5 @@
 // Makes a one-page PDF of a site: drawn to a picture, with working links on top.
-import { renderSite, backing } from './render.js';
+import { renderSite, backing, contactList } from './render.js';
 
 const W = 390;
 
@@ -127,9 +127,15 @@ export async function makePdf(site) {
   host.innerHTML = renderSite(site);
   document.body.append(host);
   try {
-    // Nothing opens in a PDF, so the menu is laid out in full above the footer.
-    const menu = host.querySelector('.menu');
-    if (menu) { menu.hidden = false; host.querySelector('.foot').before(menu); }
+    // Nothing opens in a PDF, so contact details are written out in full above the footer.
+    host.querySelector('.drop')?.remove();
+    const list = contactList(site.header.menu);
+    if (list) {
+      const nav = document.createElement('nav');
+      nav.className = 'menu';
+      nav.innerHTML = list;
+      host.querySelector('.foot').before(nav);
+    }
     await Promise.all([...host.querySelectorAll('img')].map((im) => im.decode().catch(() => {})));
     const svgs = await icons(host);
     const root = host.querySelector('.page').getBoundingClientRect(), H = Math.ceil(root.height);

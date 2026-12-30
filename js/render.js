@@ -1,7 +1,7 @@
 // Site data in, HTML string out. The editor, the public view and the exported
 // file all use this, so what you build is exactly what people see.
 import { icon } from './icons.js';
-import { FONTS, CORNERS, SPACING, cleanUrl, contacts, socials, finished, pageRows } from './model.js';
+import { FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -41,6 +41,7 @@ const empty = (ic, label, edit) => (edit ? `<div class="ph">${icon(ic)}<span>${l
 const TAG = { h1: 'h1', h2: 'h2', h3: 'h3', body: 'p', small: 'p' };
 
 const inner = {
+  slot: (b, s, edit) => (edit ? `<div class="ph slot">${icon('plus')}${b.w > 1 ? '<span>Add</span>' : ''}</div>` : ''),
   text: (b, s, edit) => `<div class="t t-${b.style} al-${b.align} va-${b.valign}"><${TAG[b.style]} class="fitme">${esc(b.text) || (edit ? '<span class="hint">Write something</span>' : '')}</${TAG[b.style]}></div>`,
   image: (b, s, edit) => (b.src
     ? link(b.url, `pic fit-${b.fit} sh-${b.shape}`, img(s, b.src, b.alt), b.url && !b.alt ? ' aria-label="Photo link"' : '')
@@ -77,13 +78,14 @@ export function blockInner(b, site, edit) {
 const socialRow = (list, cls) => (list.length
   ? `<div class="${cls}">${list.map(([ic, name, u]) => `<a${linkAttrs(u)} aria-label="${name}">${icon(ic)}</a>`).join('')}</div>` : '');
 
-/** Always in this order: phone, email, location, social media, then links. Empty ones are left out. */
+const row = ([ic, name, value, u]) => `<a class="mi"${linkAttrs(u)}>${icon(ic)}<span>${name}<small>${/^https?:/i.test(value) ? 'Open map' : esc(value.replace(/^(mailto|tel):/i, ''))}</small></span></a>`;
+/** The drop-down, always in this order: location, social media, then links. Empty ones are left out. */
 function menuItems(m) {
-  const plain = (s) => esc(s.replace(/^(mailto|tel):/i, ''));
-  return contacts(m).map(([ic, name, value, u]) => `<a class="mi"${linkAttrs(u)}>${icon(ic)}<span>${name}<small>${/^https?:/i.test(value) ? 'Open map' : plain(value)}</small></span></a>`).join('')
-    + socialRow(socials(m), 'soc')
+  return places(m).map(row).join('') + socialRow(socials(m), 'soc')
     + m.links.filter((l) => l.text && cleanUrl(l.url)).map((l) => `<a class="mi"${linkAttrs(l.url)}><span>${esc(l.text)}</span></a>`).join('');
 }
+/** Every way to get in touch as one list, for paper. */
+export const contactList = (m) => direct(m).map(row).join('') + menuItems(m);
 
 export function headerInner(site, edit, open) {
   const h = site.header, m = h.menu;
@@ -93,20 +95,27 @@ export function headerInner(site, edit, open) {
     const body = h.src ? img(site, h.src, site.name) : empty('camera', 'Logo or photo', edit);
     if (body) logo = `<div class="logo sh-${h.shape}">${body}</div>`;
   }
+  const attrs = (k) => { const l = m.looks[k]; return `class="cellb mb-${m.shape}" style="${paint(l.bg, l.color, site.theme).css}"`; };
+  const filled = Object.fromEntries(direct(m).map(([, name, , u]) => [name === 'Call' ? 'phone' : 'email', [name, u]]));
+  const cells = ['phone', 'email'].map((k) => {
+    // A plus sign until it is filled in. In the editor these open their settings instead of calling.
+    if (edit) return `<button type="button" ${attrs(k)} data-cell="${k}" aria-label="${k === 'phone' ? 'Phone' : 'Email'}">${icon(filled[k] ? m.looks[k].icon : 'plus')}</button>`;
+    return filled[k] ? `<a ${attrs(k)}${linkAttrs(filled[k][1])} aria-label="${filled[k][0]}">${icon(m.looks[k].icon)}</a>` : '';
+  }).join('');
   const items = menuItems(m);
-  const menu = items || edit
-    ? `<button type="button" class="mbtn mb-${m.size} mb-${m.shape}" style="${paint(m.bg, m.color, site.theme).css}" data-menu aria-label="Menu" aria-expanded="${!!open}">${icon(m.icon)}</button>
-<nav class="menu"${open && items ? '' : ' hidden'}>${items}</nav>`
+  const drop = items || edit
+    ? `<div class="drop"><button type="button" ${attrs('links')} data-cell="links" data-menu aria-label="Links" aria-expanded="${!!open}">${icon(m.looks.links.icon)}</button><nav class="menu"${open && items ? '' : ' hidden'}>${items}</nav></div>`
     : '';
-  return logo || menu ? `<div class="hd hd-${h.align} hd-${logo ? h.mode : 'none'} hd-${h.shape} hm-${m.size}">${logo}${menu}</div>` : '';
+  const act = cells || drop ? `<div class="act">${cells ? `<div class="pair">${cells}</div>` : ''}${drop}</div>` : '';
+  return logo || act ? `<div class="hd hd-${logo ? h.mode : 'none'}">${logo}${act}</div>` : '';
 }
 
-/** Every page ends with this. With no text of its own it shows the site's name. */
-export function footerInner(site) {
-  const f = site.footer, m = site.header.menu, text = f.text.trim() || site.name;
-  const icons = f.contacts ? socialRow([...contacts(m).map(([ic, name, , u]) => [ic, name, u]), ...socials(m)], 'soc') : '';
-  const { css, fill } = paint(f.bg, f.color, site.theme);
-  return `<div class="ft al-${f.align}${fill ? ' filled' : ''}${f.line ? ' ft-line' : ''}" style="${css}">${icons}<p>${esc(text)}</p></div>`;
+/** Every page ends with this: words only. Left empty, visitors see the page's title. */
+export function footerInner(site, edit) {
+  const f = site.footer, { css } = paint(f.bg, f.color, site.theme);
+  const title = site.blocks.find((b) => b.type === 'text' && b.style === 'h1' && b.text.trim());
+  const text = f.text.trim() ? esc(f.text) : edit ? '<span class="hint">Footer</span>' : esc(title?.text || site.name);
+  return `<div class="ft al-${f.align}${f.line ? ' ft-line' : ''}" style="${css}"><p>${text}</p></div>`;
 }
 
 /** The background photo with its colour overlay. It stays put while the page scrolls. */

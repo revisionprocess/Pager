@@ -77,7 +77,10 @@ function draw(blocks = site.blocks) {
     grid.addEventListener('pointerdown', down);
     grid.addEventListener('click', () => { const d = tapped; tapped = null; if (d) tap(d); });
     grid.addEventListener('contextmenu', (e) => e.preventDefault());
-    $('.head', page).addEventListener('click', (e) => (e.target.closest('.mbtn') ? menuSheet() : logoSheet()));
+    $('.head', page).addEventListener('click', (e) => {
+      const c = e.target.closest('[data-cell]');
+      if (c) contactSheet(c.dataset.cell); else logoSheet();
+    });
     endbar($('.endbar', page));
     $('.foot', page).addEventListener('click', footerSheet);
     $('.foot', page).addEventListener('keydown', (e) => e.key === 'Enter' && footerSheet());
@@ -86,7 +89,7 @@ function draw(blocks = site.blocks) {
   if (root._css !== css) { root.setAttribute('style', css); root._css = css; }
   setHTML($('.head', page), headerInner(site, true, menuShown) || `<div class="hd">${icon('camera')}</div>`);
 
-  setHTML($('.foot', page), footerInner(site));
+  setHTML($('.foot', page), footerInner(site, true));
   setHTML($('.back', root), backdrop(site));
 
   const old = new Map([...grid.querySelectorAll('.b')].map((el) => [el.dataset.id, el]));
@@ -126,7 +129,7 @@ function chrome() {
     h('button', { type: 'button', className: 'share', onclick: publishSheet }, 'Publish')));
   const btn = (i, label, onclick, className = '') => h('button', { type: 'button', className, onclick }, ic(i), label);
   $('#dock').replaceChildren(...(sel ? [
-    btn('pencil', 'Edit', () => editSheet(), 'main'),
+    block().type === 'slot' ? btn('plus', 'Add', () => editSheet(), 'main') : btn('pencil', 'Edit', () => editSheet(), 'main'),
     btn('copy', 'Copy', duplicate),
     btn('arrow-up-to-line', 'Space', () => change(() => { site.blocks = addRowAbove(site.blocks, sel); })),
     btn('trash-2', 'Delete', removeSel, 'red'),
@@ -134,7 +137,7 @@ function chrome() {
   ] : [
     btn('plus', 'Add', () => addSheet(), 'main'),
     btn('palette', 'Style', styleSheet),
-    btn('menu', 'Menu', menuSheet),
+    btn('phone', 'Contact', () => contactSheet()),
     btn('rectangle-horizontal', 'Footer', footerSheet),
     btn('play', 'Preview', preview),
   ]));
@@ -287,7 +290,7 @@ function up(e) {
 function tap(d) {
   if (d.id) {
     if (d.id === sel && !sheetOpen()) editSheet();
-    else { closeSheet(); select(d.id); if (needsPhotos(block())) editSheet(); }
+    else { closeSheet(); select(d.id); if (block().type === 'slot') editSheet(); else if (needsPhotos(block())) editSheet(); }
     return;
   }
   if (sel || sheetOpen()) { closeSheet(); return select(null); }
@@ -335,11 +338,19 @@ async function fillPhotos(id) {
 }
 
 /* ---------- sheets ---------- */
+/** Add a block. Given an empty square, the new block takes its exact place and size. */
 function addSheet(at) {
+  const slot = at?.type === 'slot' && at;
   const spot = at || (sel ? { x: 0, y: block().y + block().h } : { x: 0, y: rows(site.blocks) });
   const add = (type, extra = {}) => {
-    const b = newBlock(type, { ...spot, ...extra });
-    change(() => { site.blocks = insert(site.blocks, b, TYPES[type].min); sel = b.id; });
+    const min = TYPES[type].min;
+    const b = newBlock(type, slot ? { ...extra, x: slot.x, y: slot.y, w: Math.max(min, slot.w), h: slot.h } : { ...spot, ...extra });
+    if (slot && 'auto' in b) b.auto = false; // keep the size of the square it fills
+    change(() => {
+      site.blocks = slot ? place(site.blocks.map((k) => (k.id === slot.id ? b : k)), b.id, {}) : insert(site.blocks, b, min);
+      sel = b.id;
+    });
+    if (slot) autofit(b.id);
     editSheet(type === 'text');
     if (needsPhotos(b)) fillPhotos(b.id).then(() => sheetOpen() && sel === b.id && editSheet());
   };
@@ -381,6 +392,7 @@ function photoStrip(id) {
 
 function editSheet(focus) {
   const id = sel, b = block();
+  if (b.type === 'slot') return addSheet(b);
   const set = (k, refitText) => (v) => { edit(id, { [k]: v }, `${id}.${k}`); if (refitText) autofit(id, `${id}.${k}`); };
   const looks = [['solid', 'Solid'], ['soft', 'Soft'], ['outline', 'Outline']];
   const parts = {
@@ -451,8 +463,7 @@ function logoSheet() {
       seg('Show', [['image', 'Photo'], ['text', 'Name'], ['none', 'Nothing']], hd.mode, mode),
       hd.mode === 'image' && h('button', { type: 'button', className: hd.src ? 'line' : 'big', onclick: choose }, ic('camera'), hd.src ? 'Replace photo' : 'Choose photo'),
       hd.mode === 'image' && seg('Shape', [['circle', 'Circle'], ['rounded', 'Rounded'], ['wide', 'Wide logo']], hd.shape, set('shape')),
-      hd.mode === 'text' && field('Name', hd.title, set('title', 'title'), { placeholder: site.name }),
-      hd.mode !== 'none' && seg('Position', [['left', 'Left'], ['center', 'Center']], hd.align, set('align'))),
+      hd.mode === 'text' && field('Name', hd.title, set('title', 'title'), { placeholder: site.name })),
   });
   scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -464,9 +475,10 @@ const fillSwatches = (label, value, on) => {
 };
 
 let menuShown = false; // the drop-down is held open on the canvas while it is being edited
-let menuTab = 'items';
-function menuSheet() {
+let contactTab = 'phone';
+function contactSheet(tab = contactTab) {
   select(null);
+  contactTab = tab;
   const set = (k) => (v) => change(() => { site.header = { ...site.header, menu: { ...site.header.menu, [k]: v } }; }, `menu.${k}`);
   const setSocial = (k) => (v) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, social: { ...now.social, [k]: v } } }; }, `menu.${k}`);
   const setLink = (i, patch) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, links: now.links.map((l, n) => (n === i ? { ...l, ...patch } : l)) } }; }, `menu.link${i}`);
@@ -479,40 +491,49 @@ function menuSheet() {
     return group(name, input('text', 'name', 'Name, like My shop'),
       input('url', 'address', 'Website address', { inputMode: 'url', ...plain, onblur: (e) => { note.textContent = linkCheck(e.target.value); } }), note);
   };
-  const items = (m) => [
-    h('div', { className: 'note' }, 'Everything here is optional. Anything left empty is not shown.'),
-    field('1. Phone', m.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') }),
-    field('2. Email', m.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') }),
-    field('3. Location', m.place, set('place'), { type: 'text', placeholder: 'Address or map link' }),
-    section('4. Social media'),
-    ...SOCIALS.map(([k, name]) => field(name, m.social[k], setSocial(k), { type: 'text', placeholder: '@username or link', ...plain, check: bad((v) => socialUrl(k, v), 'Use a username or a full link') })),
-    section('5 to 7. Links'),
-    ...m.links.map(linkRow)];
-  const look = (m) => [
-    iconPicker('Icon', m.icon, set('icon'), false, [...new Set([...MENU_ICONS, ...PICKABLE])]),
-    fillSwatches('Square color', m.bg, set('bg')),
-    inkSwatches('Icon color', m.color, set('color')),
-    seg('Size', [['cell', 'Full square'], ['small', 'Small']], m.size, set('size')),
-    seg('Shape', [['theme', 'Match style'], ['circle', 'Circle'], ['square', 'Square']], m.shape, set('shape'))];
+  const setLook = (k, p) => (v) => change(() => { const now = site.header.menu; site.header = { ...site.header, menu: { ...now, looks: { ...now.looks, [k]: { ...now.looks[k], [p]: v } } } }; }, `look.${k}.${p}`);
+  const look = (k) => {
+    const m = site.header.menu, l = m.looks[k];
+    return [
+      section(k === 'links' ? 'Links button' : 'Button'),
+      fillSwatches('Square color', l.bg, setLook(k, 'bg')),
+      inkSwatches('Icon color', l.color, setLook(k, 'color')),
+      seg('Shape of all three', [['theme', 'Match style'], ['circle', 'Round'], ['square', 'Square']], m.shape, set('shape')),
+      iconPicker('Icon', l.icon, setLook(k, 'icon'), false, [...new Set([...MENU_ICONS, ...PICKABLE])])];
+  };
+  const tabs = [
+    ['phone', 'Phone', () => [
+      field('Phone number', site.header.menu.phone, set('phone'), { type: 'text', inputMode: 'tel', placeholder: '555 123 4567', hint: 'Tapping the square starts a call. Left empty, visitors do not see it.', check: bad(phoneUrl, 'Use digits only, like 555 123 4567') }),
+      ...look('phone')]],
+    ['email', 'Email', () => [
+      field('Email address', site.header.menu.email, set('email'), { type: 'text', inputMode: 'email', placeholder: 'you@example.com', hint: 'Tapping the square starts an email. Left empty, visitors do not see it.', ...plain, check: bad(emailUrl, 'Use an address like you@example.com') }),
+      ...look('email')]],
+    ['links', 'Links', () => {
+      const m = site.header.menu;
+      return [
+        h('div', { className: 'note' }, 'These open from the wide button. All are optional, and always in this order.'),
+        field('Location', m.place, set('place'), { type: 'text', placeholder: 'Address or map link' }),
+        section('Social media'),
+        ...SOCIALS.map(([k, name]) => field(name, m.social[k], setSocial(k), { type: 'text', placeholder: '@username or link', ...plain, check: bad((v) => socialUrl(k, v), 'Use a username or a full link') })),
+        section('Links'),
+        ...m.links.map(linkRow)];
+    }],
+    ['button', 'Button', () => look('links')]];
+  const showMenu = () => { menuShown = contactTab === 'links' || contactTab === 'button'; draw(); };
   sheet({
-    title: 'Menu', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); }, body: h('div', { style: 'display:contents' },
-      tabbed('Menu parts', [['items', 'Items', () => {
-        const now = site.header.menu; // read again: this tab can be left and reopened
-        return items(now);
-      }], ['button', 'Button', () => look(site.header.menu)]], menuTab, (k) => { menuTab = k; })),
+    title: 'Contact', modal: false, onclose: () => { lastKey = null; menuShown = false; draw(); },
+    body: tabbed('Contact parts', tabs, contactTab, (k) => { contactTab = k; lastKey = null; showMenu(); }),
   });
-  menuShown = true;
-  draw();
+  showMenu();
   scrollTo({ top: 0, behavior: 'smooth' });
 }
+
 function footerSheet() {
   select(null);
   const f = site.footer, set = (k) => (v) => change(() => { site.footer = { ...site.footer, [k]: v }; }, `footer.${k}`);
   sheet({
     title: 'Footer', modal: false, onclose: () => { lastKey = null; }, body: h('div', { style: 'display:contents' },
-      field('Text', f.text, set('text'), { area: true, placeholder: `${site.name} (add hours, address, anything)` }),
-      toggle('Show contact and social icons', f.contacts, set('contacts')),
-      h('div', { className: 'note' }, 'Icons come from what you fill in under Menu.'),
+      field('Text', f.text, set('text'), { area: true, placeholder: 'Your name, hours, anything', hint: 'Words only. Left empty, visitors see your title here.' }),
       seg('Align', [['left', 'Left', 'align-left'], ['center', 'Center', 'align-center'], ['right', 'Right', 'align-right']], f.align, set('align')),
       toggle('Line above', f.line, set('line')),
       fillSwatches('Background', f.bg, set('bg')),
@@ -608,9 +629,11 @@ async function openFile() {
 function unfinished() {
   const m = site.header.menu, out = [];
   if (site.blocks.some((b) => b.type === 'text' && /^(Your name|Say what you do in a sentence)/.test(b.text))) out.push('Some sample text is still there.');
+  const free = site.blocks.filter((b) => b.type === 'slot').length;
+  if (free) out.push(`${free} plus ${free === 1 ? 'square is' : 'squares are'} still empty. Visitors won't see ${free === 1 ? 'it' : 'them'}.`);
   if (site.blocks.some(needsPhotos)) out.push("A photo spot is empty, so it won't show.");
   site.blocks.filter((b) => b.type === 'button' && !cleanUrl(b.url)).forEach((b) => out.push(`The button “${b.text || b.icon}” has no link.`));
-  if (![m.phone, m.email, m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("The menu is empty, so it won't show.");
+  if (![m.phone, m.email, m.place, ...Object.values(m.social), ...m.links.map((l) => l.url)].some((v) => v.trim())) out.push("No phone, email or links yet, so the top right won't show.");
   return out;
 }
 const stamp = () => { const s = snap(); let n = 5381; for (let i = 0; i < s.length; i++) n = ((n * 33) ^ s.charCodeAt(i)) >>> 0; return `${s.length}.${n}`; };

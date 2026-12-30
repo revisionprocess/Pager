@@ -42,6 +42,7 @@ export const SOCIALS = [
 ];
 
 export const TYPES = {
+  slot: { label: 'Empty square', icon: 'plus', w: 1, h: 1, min: 1, make: () => ({}) }, // a plus sign to tap; visitors never see it
   text: { label: 'Text', icon: 'type', w: 4, h: 1, min: 1, make: () => ({ text: '', style: 'body', align: 'left', valign: 'middle', auto: true }) },
   image: { label: 'Photo', icon: 'image', w: 4, h: 3, min: 1, make: () => ({ src: '', alt: '', fit: 'cover', shape: 'theme', bleed: false, url: '' }) },
   button: { label: 'Button', icon: 'mouse-pointer-click', w: 4, h: 1, min: 1, make: () => ({ text: 'Button', url: '', look: 'solid', size: 'slim', icon: '' }) },
@@ -88,11 +89,13 @@ export const socialUrl = (key, v) => {
   const u = cleanUrl(s);
   return /^https?:/i.test(u) ? u : '';
 };
-/** The menu's contact entries that are filled in, in their fixed order. */
-export function contacts(menu) {
+/** Phone and email, which have their own squares at the top of the page. */
+export const direct = (menu) => [
+  ['phone', 'Call', menu.phone, phoneUrl(menu.phone)],
+  ['mail', 'Email', menu.email, emailUrl(menu.email)],
+].filter((c) => c[3]);
+export function places(menu) {
   return [
-    ['phone', 'Call', menu.phone, phoneUrl(menu.phone)],
-    ['mail', 'Email', menu.email, emailUrl(menu.email)],
     ['map-pin', 'Location', menu.place, placeUrl(menu.place)],
   ].filter((c) => c[3]);
 }
@@ -119,6 +122,7 @@ function cleanBlock(b, hasAsset) {
   const src = (v) => (hasAsset(v) ? v : '');
   const images = () => arr(b.images, 40).filter(hasAsset);
   switch (b.type) {
+    case 'slot': return o;
     case 'text': return { ...o, text: str(b.text), style: one(b.style, ['h1', 'h2', 'h3', 'body', 'small'], 'body'), align: one(b.align, ['left', 'center', 'right'], 'left'), valign: one(b.valign, ['top', 'middle', 'bottom'], 'middle'), auto: b.auto !== false };
     case 'image': return { ...o, src: src(b.src), alt: str(b.alt, 300), fit: one(b.fit, ['cover', 'contain'], 'cover'), shape: one(b.shape, ['theme', 'square', 'circle'], 'theme'), bleed: !!b.bleed, url: url() };
     case 'button': return { ...o, text: str(b.text, 200), url: url(), look: one(b.look, ['solid', 'soft', 'outline'], 'solid'), size: one(b.size, ['slim', 'fill'], 'slim'), icon: hasIcon(b.icon) ? b.icon : '' };
@@ -142,8 +146,11 @@ function cleanMenu(raw) {
   const links = arr(m.links, 20).filter((l) => l && !l.to).map((l) => ({ text: str(l.text, 80), url: str(l.url, 2000) }));
   while (links.length < 3) links.push({ text: '', url: '' });
   return {
-    icon: hasIcon(m.icon) ? m.icon : 'menu', bg: paint(m.bg, ['card', '', 'accent']), color: paint(m.color, ['', 'accent']),
-    shape: one(m.shape, ['theme', 'circle', 'square'], 'theme'), size: one(m.size, ['cell', 'small'], 'cell'),
+    shape: one(m.shape, ['theme', 'circle', 'square'], 'theme'),
+    looks: Object.fromEntries(Object.entries({ phone: 'phone', email: 'mail', links: 'chevron-down' }).map(([k, ic]) => {
+      const l = m.looks?.[k] || {};
+      return [k, { icon: hasIcon(l.icon) ? l.icon : ic, bg: paint(l.bg, ['card', '', 'accent']), color: paint(l.color, ['', 'accent']) }];
+    })),
     phone: str(m.phone, 60), email: str(m.email, 200), place: str(m.place, 300),
     social: Object.fromEntries(SOCIALS.map(([k]) => [k, str(m.social?.[k], 500)])), links,
   };
@@ -157,26 +164,51 @@ function upgrade(s) {
   const sample = ['phone', 'mail', 'instagram', 'map-pin'].map((n) => blocks.find((b) => b.type === 'icon' && b.icon === n && !b.url && b.w === 1 && b.h === 1));
   if (sample.every((b) => b && b.y === sample[0].y)) for (const { id: k } of sample) blocks = remove(blocks, k);
   out.blocks = blocks;
-  const m = out.header.menu;
-  if (m && !Array.isArray(m) && m.icon === 'menu' && m.size === 'small' && m.shape === 'circle') out.header.menu = { ...m, size: 'cell', shape: 'theme' };
-  if (!out.footer.text && !out.footer.contacts) out.footer = { ...out.footer, contacts: true, line: true };
   return out;
 }
+
+/** Release 3: phone and email got their own squares, and the starting card got plus signs. */
+function upgrade3(s) {
+  const out = { ...s, header: { ...s.header }, footer: { ...s.footer } };
+  const m = out.header.menu;
+  if (m && !Array.isArray(m) && !m.looks) {
+    const own = m.icon && m.icon !== 'menu' ? m.icon : 'chevron-down';
+    out.header.menu = { ...m, shape: m.size === 'small' ? 'theme' : m.shape, looks: { links: { icon: own, bg: m.bg, color: m.color } } };
+  }
+  if (!out.footer.bg) Object.assign(out.footer, { bg: 'card', line: false });
+  // The old sample photo spot, if never filled, becomes the new plus signs (same space).
+  let blocks = arr(s.blocks, 400).filter((b) => b && typeof b === 'object');
+  const spot = blocks.find((b) => b.type === 'image' && !b.src && b.w === 4 && b.h === 3);
+  if (spot) {
+    blocks = blocks.filter((b) => b !== spot).concat(plusSigns(spot.y));
+    const sample = blocks.find((b) => b.type === 'button' && !b.url && ['Get in touch', 'Visit my website'].includes(b.text) && b.h === 1);
+    if (sample?.id) blocks = remove(blocks, sample.id);
+  }
+  out.blocks = blocks;
+  return out;
+}
+
+/** Four small squares, then two big ones: three rows of places to add things. */
+const plusSigns = (y) => [
+  ...[0, 1, 2, 3].map((x) => newBlock('slot', { x, y })),
+  ...[0, 2].map((x) => newBlock('slot', { x, y: y + 1, w: 2, h: 2 })),
+];
 
 /** Rows on the page: at least enough for the content, more if it was dragged longer. */
 export const pageRows = (site) => Math.max(rows(site.blocks), site.end);
 
-/** What visitors get: photo blocks that were never filled leave no hole behind. */
+/** What visitors get: squares that were never filled leave no hole behind. */
 export function finished(site) {
   const spare = pageRows(site) - rows(site.blocks);
   let { blocks } = site;
-  for (const b of blocks) if ((b.type === 'image' && !b.src) || (b.images && !b.images.length)) blocks = remove(blocks, b.id);
+  for (const b of blocks) if (b.type === 'slot' || (b.type === 'image' && !b.src) || (b.images && !b.images.length)) blocks = remove(blocks, b.id);
   return { ...site, blocks, end: rows(blocks) + spare };
 }
 
 export function clean(raw) {
   let s = raw && typeof raw === 'object' ? raw : {};
   if (!(s.v >= 2)) s = upgrade(s);
+  if (!(s.v >= 3)) s = upgrade3(s);
   const assets = {};
   for (const [k, v] of Object.entries(s.assets || {})) {
     if (/^[\w-]{1,24}$/.test(k) && k !== '__proto__' && typeof v === 'string' && DATA.test(v)) assets[k] = v;
@@ -188,7 +220,7 @@ export function clean(raw) {
   for (const b of blocks) { if (seen.has(b.id)) b.id = uid(); seen.add(b.id); }
   for (const { id: k } of [...blocks]) blocks = place(blocks, k, {}, { tidy: false }); // no overlaps
   return {
-    v: 2, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
+    v: 3, id: id(s.id), name: str(s.name, 80) || 'My site', updated: int(s.updated, 0, 1e15, 0),
     theme: {
       name: str(t.name, 20), bg: hex(t.bg, p.bg), bg2: hex(t.bg2), fg: hex(t.fg, p.fg), accent: hex(t.accent, p.accent),
       font: one(t.font, Object.keys(FONTS), 'sans'), corners: one(t.corners, Object.keys(CORNERS), 'soft'),
@@ -197,12 +229,12 @@ export function clean(raw) {
     },
     header: {
       mode: one(h.mode, ['image', 'text', 'none'], 'image'), src: hasAsset(h.src) ? h.src : '', title: str(h.title, 60),
-      shape: one(h.shape, ['circle', 'rounded', 'wide'], 'circle'), align: one(h.align, ['left', 'center'], 'left'),
+      shape: one(h.shape, ['circle', 'rounded', 'wide'], 'circle'),
       menu: cleanMenu(Array.isArray(h.menu) ? h.menu.slice(0, 20) : h.menu),
     },
     footer: {
-      text: str(f.text, 1000), align: one(f.align, ['left', 'center', 'right'], 'center'), contacts: f.contacts !== false, line: f.line !== false,
-      bg: paint(f.bg, ['', 'card', 'accent']), color: paint(f.color, ['', 'accent']),
+      text: str(f.text, 1000), align: one(f.align, ['left', 'center', 'right'], 'center'), line: !!f.line,
+      bg: paint(f.bg, ['card', '', 'accent']), color: paint(f.color, ['', 'accent']),
     },
     end: int(s.end, 0, 2000, 0), blocks, assets,
   };
@@ -224,11 +256,10 @@ export function usedAssets(site) {
 
 /** Every site starts from this card. */
 export const newCard = () => clean({
-  v: 2, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' },
+  v: 3, id: uid(), name: 'My card', theme: THEMES[0], header: { mode: 'image', shape: 'circle' },
   blocks: [
     { type: 'text', y: 0, w: 4, h: 1, style: 'h1', text: 'Your name', valign: 'bottom' },
     { type: 'text', y: 1, w: 4, h: 1, text: 'Say what you do in a sentence or two. Tap this to change it.', valign: 'top' },
-    { type: 'image', y: 2, w: 4, h: 3 },
-    { type: 'button', y: 5, text: 'Visit my website', icon: 'globe' },
+    ...plusSigns(2),
   ].map((b) => ({ ...newBlock(b.type), ...b })),
 });
