@@ -1,5 +1,5 @@
 // Makes a one-page PDF of a site: drawn to a picture, with working links on top.
-import { renderSite, backing, contactList } from './render.js';
+import { renderSite, backing, contactList } from './render.js?v=20261230-6aa2264';
 
 const W = 390;
 

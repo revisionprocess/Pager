@@ -1,14 +1,14 @@
 // The editor: state, history, drawing the canvas, touch gestures and sheets.
-import { icon, PICKABLE } from './icons.js';
-import { hit, place, insert, remove, setHeight, addRowBelow, rows, COLS } from './layout.js';
-import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, nextName, videoLink, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js';
-import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, menuItems, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColor } from './render.js';
-import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js';
-import { pick, importFile, importVideo, MAX_VIDEO } from './images.js';
-import { makeFile, makeProject, readFile, unpack, slug } from './share.js';
-import { makePdf } from './pdf.js';
-import { VERSION, newer, update } from './version.js';
-import * as store from './store.js';
+import { icon, PICKABLE } from './icons.js?v=20261230-6aa2264';
+import { hit, place, insert, remove, setHeight, addRowBelow, rows, COLS } from './layout.js?v=20261230-6aa2264';
+import { CTA_TEXT, CHART_SAMPLE, eventsInOrder, googleUrl, dateOf, chartRows, TYPES, THEMES, FONTS, newCard, nextName, videoLink, endAt, pageRows, SOCIALS, MENU_ICONS, newBlock, clean, cleanUrl, phoneUrl, emailUrl, socialUrl, uid, usedAssets } from './model.js?v=20261230-6aa2264';
+import { MONTHS, DAYS, blockInner, blockStyle, headerInner, ctaInner, footerInner, menuItems, backdrop, siteStyle, renderSite, inkOn, contrast, backing, lastColor } from './render.js?v=20261230-6aa2264';
+import { $, h, iconBtn, toast, sheet, closeSheet, sheetOpen, group, seg, toggle, field, stepper, slider, section, tabbed, swatches, rowsEditor } from './ui.js?v=20261230-6aa2264';
+import { pick, importFile, importVideo, MAX_VIDEO } from './images.js?v=20261230-6aa2264';
+import { makeFile, makeProject, readFile, unpack, slug } from './share.js?v=20261230-6aa2264';
+import { makePdf } from './pdf.js?v=20261230-6aa2264';
+import { VERSION, newer, update } from './version.js?v=20261230-6aa2264';
+import * as store from './store.js?v=20261230-6aa2264';
 
 let site, sel = null, undo = [], redo = [], lastKey = null, page, grid;
 const block = (id = sel) => site.blocks.find((b) => b.id === id);

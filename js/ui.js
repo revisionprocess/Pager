@@ -1,5 +1,5 @@
 // Small DOM helpers, the bottom sheet, and the form controls used inside it.
-import { icon } from './icons.js';
+import { icon } from './icons.js?v=20261230-6aa2264';
 
 export const $ = (s, r = document) => r.querySelector(s);
 

@@ -1,7 +1,7 @@
 // Files a site can be saved as, and reading them back in.
-import { clean, usedAssets, isVideo, published } from './model.js';
-import { renderSite, esc, backing, lastColor } from './render.js';
-import { asset } from './version.js';
+import { clean, usedAssets, isVideo, published } from './model.js?v=20261230-6aa2264';
+import { renderSite, esc, backing, lastColor } from './render.js?v=20261230-6aa2264';
+import { asset } from './version.js?v=20261230-6aa2264';
 
 const pipe = async (bytes, stream) =>
   new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());

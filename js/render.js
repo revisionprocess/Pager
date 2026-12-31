@@ -1,7 +1,7 @@
 // Site data in, HTML string out. The editor, the public view and the exported
 // file all use this, so what you build is exactly what people see.
-import { icon } from './icons.js';
-import { videoLink, CTA_TEXT, eventsInOrder, googleUrl, dateOf, chartRows, FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js';
+import { icon } from './icons.js?v=20261230-6aa2264';
+import { videoLink, CTA_TEXT, eventsInOrder, googleUrl, dateOf, chartRows, FONTS, CORNERS, SPACING, cleanUrl, direct, places, socials, finished, pageRows } from './model.js?v=20261230-6aa2264';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

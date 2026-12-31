@@ -1,7 +1,7 @@
 // What a site is made of, and the gatekeeper for data that arrives from outside
 // (links and files): clean() keeps only known fields with safe values.
-import { place, remove, rows, COLS } from './layout.js';
-import { hasIcon } from './icons.js';
+import { place, remove, rows, COLS } from './layout.js?v=20261230-6aa2264';
+import { hasIcon } from './icons.js?v=20261230-6aa2264';
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
