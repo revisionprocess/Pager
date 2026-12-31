@@ -2,7 +2,7 @@
 
 A lightweight, mobile-first website and digital business card builder for creating, customizing, and sharing your personal or professional online presence.
 
-**Open it:** https://revisionprocess.github.io/mobile-grid-website-builder/
+**Open it:** https://revisionprocess.github.io/Pager/
 
 A page is a grid 4 squares wide and as tall as you like. Everything on it is a block you drag, resize and restyle with your thumb. Pages stay in your browser: there are no accounts, no server and no tracking.
 
@@ -33,7 +33,7 @@ A page is a grid 4 squares wide and as tall as you like. Everything on it is a b
 
 Links and files made by earlier releases, when the app was called Fourby, still open.
 
-For a short permanent address, put a saved file in this repo as `sites/<name>/index.html`; it appears at `…/mobile-grid-website-builder/sites/<name>/`.
+For a short permanent address, put a saved file in this repo as `sites/<name>/index.html`; it appears at `…/Pager/sites/<name>/`.
 
 Published copies leave out contact details, links and drafts that are switched off or unfinished. A project file keeps everything.
 
