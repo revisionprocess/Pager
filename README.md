@@ -1,4 +1,4 @@
-# Page
+# Pager
 
 A lightweight, mobile-first website and digital business card builder for creating, customizing, and sharing your personal or professional online presence.
 
